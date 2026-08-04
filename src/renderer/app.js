@@ -82,7 +82,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // Toggle de ativação/desativação da proteção
     toggleProtection.addEventListener('change', async (e) => {
         const enable = e.target.checked;
         if (!window.electronAPI) return;
@@ -92,7 +91,6 @@ document.addEventListener('DOMContentLoaded', () => {
             if (res.success) {
                 applyProtectionUI(enable, res);
             } else {
-                // Reverter o checkbox caso a chamada nativa falhe e exibir erro
                 e.target.checked = !enable;
                 applyProtectionUI(!enable, res);
                 alert(`Falha ao alterar proteção contra captura de tela:\nErro ${res.errorCode}: ${res.errorMessage}`);
@@ -172,6 +170,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function setupWebviewEvents(tabData) {
         const { webview, tabEl } = { webview: tabData.webviewEl, tabEl: tabData.tabEl };
+
+        // Intercepta solicitações de nova janela (Canva, window.open, target="_blank") e abre como UMA NOVA ABA
+        webview.addEventListener('new-window', (e) => {
+            e.preventDefault();
+            console.log('[Renderer] Interceptada nova janela para URL:', e.url);
+            if (e.url) {
+                createTab(e.url);
+            }
+        });
 
         webview.addEventListener('page-title-updated', (e) => {
             tabData.title = e.title || 'Sem título';
