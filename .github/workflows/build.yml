@@ -1,0 +1,68 @@
+name: Build & Release Electron App
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Build em Windows (Electron + C++ N-API)
+    runs-on: windows-latest
+
+    steps:
+      - name: Clonar Repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+
+      - name: Cache das dependências do npm (node_modules)
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-node-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-
+
+      - name: Instalar dependências (npm ci)
+        run: npm ci --verbose
+
+      - name: Compilar Addon C++ Nativo (npm run build:native)
+        run: npm run build:native -- --loglevel info
+
+      - name: Gerar Instalador do Electron (npm run build)
+        run: npm run build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publicar Artefato - Módulo Nativo C++ (.node)
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-addon-node
+          path: |
+            build/Release/*.node
+            build/**/*.node
+          if-no-files-found: warn
+
+      - name: Publicar Artefato - Instaladores Windows (.exe)
+        uses: actions/upload-artifact@v4
+        with:
+          name: electron-windows-installer
+          path: |
+            release/*.exe
+            release/*.blockmap
+          if-no-files-found: warn
+
+      - name: Publicar Artefato - Todos os arquivos de build (dist/release/build)
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-build-release-artifacts
+          path: |
+            build/
+            release/
+          if-no-files-found: warn

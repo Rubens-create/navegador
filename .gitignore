@@ -1,0 +1,20 @@
+# Dependências
+node_modules/
+
+# Builds nativos e gerados
+build/
+release/
+dist/
+compiled/
+*.node
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Ide / Sistema
+.vs/
+*.user
+*.suo
+.DS_Store

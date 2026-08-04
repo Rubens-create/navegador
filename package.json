@@ -1,0 +1,49 @@
+{
+  "name": "nifty-browser-electron",
+  "version": "1.0.0",
+  "description": "Navegador Chromium em Electron para Windows 11 com proteção contra captura de tela via N-API C++",
+  "main": "src/main/index.js",
+  "scripts": {
+    "start": "electron .",
+    "build:native": "cmake-js compile",
+    "rebuild:native": "cmake-js rebuild",
+    "clean:native": "cmake-js clean",
+    "build": "electron-builder --win"
+  },
+  "build": {
+    "appId": "com.nifty.browser",
+    "productName": "NiftyBrowser",
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "files": [
+      "src/**/*",
+      "build/Release/**/*.node",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release"
+    }
+  },
+  "keywords": [
+    "electron",
+    "windows11",
+    "n-api",
+    "cmake",
+    "SetWindowDisplayAffinity",
+    "browser"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "node-addon-api": "^8.0.0"
+  },
+  "devDependencies": {
+    "cmake-js": "^7.3.0",
+    "electron": "^31.3.0",
+    "electron-builder": "^24.13.3"
+  }
+}

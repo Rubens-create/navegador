@@ -1,0 +1,16 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('electronAPI', {
+    /**
+     * Alterna a proteção de captura de tela
+     * @param {boolean} enable 
+     * @returns {Promise<{success: boolean, errorCode: number, errorMessage: string}>}
+     */
+    setScreenProtection: (enable) => ipcRenderer.invoke('set-screen-protection', enable),
+
+    /**
+     * Obtém o estado atual da proteção de captura de tela
+     * @returns {Promise<{success: boolean, isProtected: boolean, affinity: number, errorCode: number, errorMessage: string}>}
+     */
+    getScreenProtection: () => ipcRenderer.invoke('get-screen-protection')
+});
