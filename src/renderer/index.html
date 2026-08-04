@@ -122,7 +122,7 @@
 
           <!-- Diagnóstico Nativo Win32 & GetLastError() -->
           <div class="diagnostic-card">
-            <h4>Diagnóstico do Addon C++ (Node-API Win32)</h4>
+            <h4>Diagnóstico Detalhado do Addon C++ (Node-API Win32)</h4>
             <div class="diag-grid">
               <div class="diag-item">
                 <span class="diag-label">Afinidade Win32:</span>
@@ -135,6 +135,10 @@
               <div class="diag-item full-width">
                 <span class="diag-label">Mensagem do Sistema:</span>
                 <span class="diag-value" id="diag-error-msg">Operação concluída com sucesso.</span>
+              </div>
+              <div class="diag-item full-width">
+                <span class="diag-label">Log de Validação HWND / Processo / Thread:</span>
+                <div class="diag-value code log-box" id="diag-log-box">Carregando diagnósticos...</div>
               </div>
             </div>
           </div>

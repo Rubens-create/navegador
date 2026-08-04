@@ -21,17 +21,18 @@ function createWindow() {
         }
     });
 
-    // Carregar a interface do navegador no renderer
     mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
 
-    // Requisito: Aplicar SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) assim que a janela principal é criada
+    // Requisito: A chamada para SetWindowDisplayAffinity deve ocorrer estritamente APÓS o evento "ready-to-show"
     mainWindow.once('ready-to-show', () => {
         mainWindow.show();
-        console.log('[Main] Aplicando proteção contra captura de tela padrão (WDA_EXCLUDEFROMCAPTURE)...');
-        const protectionResult = setScreenProtection(mainWindow, true);
-        if (!protectionResult.success) {
-            console.error('[Main] Falha ao aplicar proteção inicial:', protectionResult.errorMessage, `(ErrorCode: ${protectionResult.errorCode})`);
-        }
+        
+        // setImmediate garante que o loop de mensagens da janela Win32 já registrou a HWND completamente no SO
+        setImmediate(() => {
+            console.log('[Main] Evento ready-to-show disparado. Aplicando SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)...');
+            const result = setScreenProtection(mainWindow, true);
+            console.log('[Main] Diagnóstico de inicialização da proteção:', result);
+        });
     });
 
     mainWindow.on('closed', () => {
@@ -39,18 +40,17 @@ function createWindow() {
     });
 }
 
-// Configurar IPC Handlers para alternar dinamicamente a proteção nas configurações
+// Handlers IPC para controle dinâmico
 ipcMain.handle('set-screen-protection', async (event, enable) => {
-    if (!mainWindow) return { success: false, errorMessage: 'Janela não encontrada.' };
+    if (!mainWindow) return { success: false, errorMessage: 'Janela principal não inicializada.' };
     return setScreenProtection(mainWindow, enable);
 });
 
 ipcMain.handle('get-screen-protection', async (event) => {
-    if (!mainWindow) return { success: false, errorMessage: 'Janela não encontrada.' };
+    if (!mainWindow) return { success: false, errorMessage: 'Janela principal não inicializada.' };
     return getScreenProtection(mainWindow);
 });
 
-// Ciclo de vida da aplicação Electron
 app.whenReady().then(() => {
     createWindow();
 

@@ -24,6 +24,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const diagAffinity = document.getElementById('diag-affinity');
     const diagErrorCode = document.getElementById('diag-error-code');
     const diagErrorMsg = document.getElementById('diag-error-msg');
+    const diagLogBox = document.getElementById('diag-log-box');
 
     // Estado da Aplicação
     let tabs = [];
@@ -50,6 +51,7 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 diagErrorCode.textContent = `${status.errorCode}`;
                 diagErrorMsg.textContent = status.errorMessage;
+                if (status.logDetails && diagLogBox) diagLogBox.textContent = status.logDetails;
             }
         } catch (err) {
             console.error('Erro ao consultar diagnóstico de proteção:', err);
@@ -74,6 +76,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (statusObj.errorMessage) {
             diagErrorMsg.textContent = statusObj.errorMessage;
+        }
+        if (statusObj.logDetails && diagLogBox) {
+            diagLogBox.textContent = statusObj.logDetails;
         }
     }
 
@@ -117,7 +122,6 @@ document.addEventListener('DOMContentLoaded', () => {
         tabCounter++;
         const tabId = `tab-${tabCounter}`;
 
-        // 1. Criar elemento Webview
         const webview = document.createElement('webview');
         webview.setAttribute('id', `wv-${tabId}`);
         webview.setAttribute('src', normalizeUrl(url));
@@ -126,7 +130,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
         webviewContainer.appendChild(webview);
 
-        // 2. Criar elemento Tab na barra superior
         const tabEl = document.createElement('div');
         tabEl.className = 'tab';
         tabEl.setAttribute('id', `tab-el-${tabId}`);
@@ -152,7 +155,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
         tabs.push(tabData);
 
-        // Eventos da Aba e do Webview
         tabEl.addEventListener('click', (e) => {
             if (!e.target.classList.contains('tab-close-btn')) {
                 activateTab(tabId);
@@ -165,8 +167,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         setupWebviewEvents(tabData);
-
-        // Ativar a nova aba
         activateTab(tabId);
     }
 
@@ -219,22 +219,18 @@ document.addEventListener('DOMContentLoaded', () => {
         const targetTab = tabs.find(t => t.id === tabId);
         if (!targetTab) return;
 
-        // Ocultar todas as outras webviews e desativar abas
         tabs.forEach(t => {
             t.webviewEl.style.display = 'none';
             t.tabEl.classList.remove('active');
         });
 
-        // Mostrar a webview da aba ativa
         targetTab.webviewEl.style.display = 'flex';
         targetTab.tabEl.classList.add('active');
         activeTabId = tabId;
 
-        // Atualizar barra de endereço
         addressInput.value = targetTab.webviewEl.getURL() || targetTab.url;
         updateNavState();
 
-        // Rolar barra de abas se necessário
         targetTab.tabEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
 
@@ -243,21 +239,16 @@ document.addEventListener('DOMContentLoaded', () => {
         if (index === -1) return;
 
         const tabData = tabs[index];
-
-        // Remover elementos do DOM
         tabData.webviewEl.remove();
         tabData.tabEl.remove();
 
-        // Remover do array
         tabs.splice(index, 1);
 
-        // Se a aba fechada era a ativa, alternar para a vizinha
         if (activeTabId === tabId) {
             if (tabs.length > 0) {
                 const nextIndex = Math.max(0, index - 1);
                 activateTab(tabs[nextIndex].id);
             } else {
-                // Se fechou todas as abas, cria uma nova automaticamente
                 createTab();
             }
         }
@@ -280,7 +271,6 @@ document.addEventListener('DOMContentLoaded', () => {
         let url = input.trim();
         if (!url) return DEFAULT_URL;
 
-        // Se contiver espaço ou não tiver ponto, trata como pesquisa no Google
         if (url.includes(' ') || (!url.includes('.') && !url.startsWith('localhost'))) {
             return `https://www.google.com/search?q=${encodeURIComponent(url)}`;
         }
@@ -291,7 +281,6 @@ document.addEventListener('DOMContentLoaded', () => {
         return url;
     }
 
-    // Controles de Navegação
     btnBack.addEventListener('click', () => {
         const wv = getActiveWebview();
         if (wv && wv.canGoBack()) wv.goBack();
@@ -323,7 +312,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     newTabBtn.addEventListener('click', () => createTab());
 
-    // Atalhos de teclado
     document.addEventListener('keydown', (e) => {
         if (e.ctrlKey && e.key === 't') {
             e.preventDefault();
@@ -334,9 +322,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Inicializar primeira aba
     createTab();
-
-    // Buscar estado inicial de proteção contra captura
     updateProtectionDiagnostics();
 });

@@ -33,7 +33,7 @@ function loadNativeAddon() {
 }
 
 /**
- * Aplica ou remove a proteção contra captura de tela na janela especificada
+ * Aplica a proteção contra captura de tela
  * @param {import('electron').BrowserWindow} window 
  * @param {boolean} enable 
  */
@@ -53,8 +53,10 @@ function setScreenProtection(window, enable) {
 
     try {
         const hwndBuffer = window.getNativeWindowHandle();
+        console.log(`[NativeProtection] HWND Buffer recebido (tamanho ${hwndBuffer.length} bytes):`, hwndBuffer.toString('hex'));
+
         const result = addon.setDisplayAffinity(hwndBuffer, enable);
-        console.log(`[NativeProtection] Proteção (${enable ? 'WDA_EXCLUDEFROMCAPTURE' : 'WDA_NONE'}):`, result);
+        console.log(`[NativeProtection] Resultado N-API SetDisplayAffinity:`, result);
         return result;
     } catch (err) {
         console.error('[NativeProtection] Exceção ao chamar N-API setDisplayAffinity:', err);
@@ -67,7 +69,7 @@ function setScreenProtection(window, enable) {
 }
 
 /**
- * Consulta o status atual de proteção de tela da janela
+ * Obtém o estado de proteção contra captura de tela
  * @param {import('electron').BrowserWindow} window 
  */
 function getScreenProtection(window) {
