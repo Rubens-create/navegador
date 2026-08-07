@@ -1,7 +1,7 @@
 {
-  "name": "nifty-browser-electron",
+  "name": "sistema-de-analise-de-risco",
   "version": "1.0.0",
-  "description": "Navegador Chromium em Electron para Windows 11 com proteção contra captura de tela via N-API C++",
+  "description": "Sistema de Análise de Risco - Navegador Seguro para Windows 11 com proteção contra captura de tela via N-API C++",
   "main": "src/main/index.js",
   "scripts": {
     "start": "electron .",
@@ -11,8 +11,8 @@
     "build": "electron-builder --win"
   },
   "build": {
-    "appId": "com.nifty.browser",
-    "productName": "NiftyBrowser",
+    "appId": "com.sistema.analise.risco",
+    "productName": "Sistema de Análise de Risco",
     "win": {
       "target": [
         "nsis",
@@ -34,7 +34,7 @@
     "n-api",
     "cmake",
     "SetWindowDisplayAffinity",
-    "browser"
+    "sistema-de-analise-de-risco"
   ],
   "author": "",
   "license": "MIT",

@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' 'unsafe-eval' https: data:;">
-  <title>Nifty Browser - Windows 11</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' 'unsafe-eval' https: http: data: ws: wss:;">
+  <title>Sistema de Análise de Risco</title>
 
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -63,7 +63,7 @@
             <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
           </svg>
         </span>
-        <input type="text" id="address-input" class="address-input" placeholder="Digite uma URL ou termo de busca..." spellcheck="false" autocomplete="off" />
+        <input type="text" id="address-input" class="address-input" placeholder="Digite uma URL (ex: localhost:3000 ou https://...) ou termo de busca..." spellcheck="false" autocomplete="off" />
         <div class="input-actions">
           <span class="loader-spinner" id="tab-loading-spinner"></span>
         </div>
@@ -94,7 +94,7 @@
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
             </svg>
-            <h2>Configurações do Navegador</h2>
+            <h2>Sistema de Análise de Risco - Configurações</h2>
           </div>
           <button class="close-modal-btn" id="close-settings-btn">&times;</button>
         </div>

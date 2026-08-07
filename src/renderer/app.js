@@ -1,4 +1,4 @@
-// Gerenciador da Interface do Navegador Multi-Abas
+// Gerenciador da Interface do Navegador Multi-Abas - Sistema de Análise de Risco
 document.addEventListener('DOMContentLoaded', () => {
     // Referências do DOM
     const tabsBar = document.getElementById('tabs-bar');
@@ -171,7 +171,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function setupWebviewEvents(tabData) {
         const { webview, tabEl } = { webview: tabData.webviewEl, tabEl: tabData.tabEl };
 
-        // Intercepta solicitações de nova janela (Canva, window.open, target="_blank") e abre como UMA NOVA ABA
+        // Intercepta solicitações de nova janela e abre como UMA NOVA ABA protegida
         webview.addEventListener('new-window', (e) => {
             e.preventDefault();
             console.log('[Renderer] Interceptada nova janela para URL:', e.url);
@@ -203,6 +203,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 loadingSpinner.classList.remove('loading');
                 updateNavState();
             }
+        });
+
+        webview.addEventListener('did-fail-load', (e) => {
+            console.warn('[Webview Error]', e.errorCode, e.errorDescription, e.validatedURL);
         });
 
         webview.addEventListener('did-navigate', (e) => {
@@ -274,18 +278,36 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    /**
+     * Normaliza a URL digitada na barra de endereços com suporte perfeito a localhost e IPs locais
+     */
     function normalizeUrl(input) {
         let url = input.trim();
         if (!url) return DEFAULT_URL;
 
-        if (url.includes(' ') || (!url.includes('.') && !url.startsWith('localhost'))) {
+        // 1. Se já contiver protocolo http:// ou https://, usa diretamente
+        if (/^https?:\/\//i.test(url)) {
+            return url;
+        }
+
+        // 2. Detecta localhost, 127.0.0.1, IPs locais ou portas personalizadas (ex: :3000, :8080)
+        const isLocalhostOrIP = /^localhost(:[0-9]+)?(\/.*)?$/i.test(url) ||
+                                /^127\.0\.0\.1(:[0-9]+)?(\/.*)?$/i.test(url) ||
+                                /^::1(:[0-9]+)?(\/.*)?$/i.test(url) ||
+                                /^(192\.168|10|172\.(1[6-9]|2[0-9]|3[0-1]))\.[0-9]+\.[0-9]+(:[0-9]+)?(\/.*)?$/i.test(url) ||
+                                /^[^:\s]+:[0-9]+(\/.*)?$/i.test(url);
+
+        if (isLocalhostOrIP) {
+            return 'http://' + url; // Servidores locais de desenvolvimento usam HTTP por padrão!
+        }
+
+        // 3. Se contiver espaço ou não tiver ponto nem porta, faz pesquisa no Google
+        if (url.includes(' ') || !url.includes('.')) {
             return `https://www.google.com/search?q=${encodeURIComponent(url)}`;
         }
 
-        if (!/^https?:\/\//i.test(url)) {
-            url = 'https://' + url;
-        }
-        return url;
+        // 4. Caso padrão para domínios da web (ex: google.com, github.com)
+        return 'https://' + url;
     }
 
     btnBack.addEventListener('click', () => {

@@ -11,7 +11,7 @@ function createWindow() {
         height: 800,
         minWidth: 800,
         minHeight: 600,
-        title: 'Nifty Browser - Windows 11',
+        title: 'Sistema de Análise de Risco',
         show: false,
         autoHideMenuBar: true,
         webPreferences: {
@@ -27,7 +27,7 @@ function createWindow() {
     mainWindow.once('ready-to-show', () => {
         mainWindow.show();
         setImmediate(() => {
-            console.log('[Main] Janela principal pronta. Aplicando proteção global...');
+            console.log('[Main] Janela principal do Sistema de Análise de Risco pronta. Aplicando proteção global...');
             applyProtectionToAllWindows(isProtectionEnabled);
         });
     });
@@ -58,26 +58,33 @@ function applyProtectionToAllWindows(enable) {
     return lastResult;
 }
 
-// 1. Ouvinte Global: Sempre que QUALQUER nova janela/popup for criada no Electron, aplica a proteção automaticamente
+// Permitir certificados de desenvolvimento locais em localhost / 127.0.0.1 sem bloquear conexões HTTP/HTTPS locais
+app.on('certificate-error', (event, webContents, url, error, certificate, callback) => {
+    if (url.startsWith('https://localhost') || url.startsWith('https://127.0.0.1') || url.includes('localhost:')) {
+        event.preventDefault();
+        callback(true); // Ignora erros de SSL autoassinado para desenvolvimento em localhost
+    } else {
+        callback(false);
+    }
+});
+
+// Ouvinte Global: Sempre que QUALQUER nova janela/popup for criada no Electron, aplica a proteção automaticamente
 app.on('browser-window-created', (event, window) => {
-    console.log('[Main] Nova janela detectada (popup/janela-filha). Configurando proteção nativa...');
-    
-    // Configurar o interceptador de popups para a nova janela se aplicável
+    console.log('[Main] Nova janela detectada. Configurando proteção nativa...');
     window.once('ready-to-show', () => {
         setImmediate(() => {
             if (window && !window.isDestroyed()) {
-                console.log('[Main] Aplicando SetWindowDisplayAffinity na nova janela popup...');
+                console.log('[Main] Aplicando SetWindowDisplayAffinity na nova janela...');
                 setScreenProtection(window, isProtectionEnabled);
             }
         });
     });
 });
 
-// 2. Interceptar criação de novas WebContents para garantir que links window.open funcionem com segurança
+// Interceptar criação de novas WebContents para garantir que links window.open funcionem com segurança
 app.on('web-contents-created', (event, contents) => {
     contents.setWindowOpenHandler(({ url }) => {
         console.log('[Main] Requisição de nova janela para URL:', url);
-        // Permite abrir, porém a janela será protegida pelo 'browser-window-created'
         return { action: 'allow' };
     });
 });
