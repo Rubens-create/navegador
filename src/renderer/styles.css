@@ -606,3 +606,15 @@ input:checked + .slider:before {
   background: var(--primary-hover);
   box-shadow: 0 0 12px var(--primary-glow);
 }
+
+.btn-secondary {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-main);
+  border: 1px solid var(--border-color);
+}
+
+.btn-secondary:hover {
+  background: rgba(239, 68, 68, 0.2);
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.4);
+}

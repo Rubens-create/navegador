@@ -12,5 +12,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
      * Obtém o estado atual da proteção de captura de tela
      * @returns {Promise<{success: boolean, isProtected: boolean, affinity: number, errorCode: number, errorMessage: string}>}
      */
-    getScreenProtection: () => ipcRenderer.invoke('get-screen-protection')
+    getScreenProtection: () => ipcRenderer.invoke('get-screen-protection'),
+
+    /**
+     * Limpa todo o cache e dados de armazenamento do navegador (cookies, localStorage, service workers)
+     * @returns {Promise<{success: boolean, message: string}>}
+     */
+    clearCache: () => ipcRenderer.invoke('clear-cache')
 });

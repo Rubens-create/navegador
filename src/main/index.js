@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, session } = require('electron');
 const path = require('path');
 const { setScreenProtection, getScreenProtection } = require('./native_protection');
 
@@ -58,11 +58,42 @@ function applyProtectionToAllWindows(enable) {
     return lastResult;
 }
 
+// Handler IPC para Limpar Cache e Armazenamento (cookies, localStorage, serviceWorker, HTTP cache)
+ipcMain.handle('clear-cache', async () => {
+    try {
+        const defaultSession = session.defaultSession;
+        
+        // 1. Limpar cache HTTP de imagens, scripts e CSS
+        await defaultSession.clearCache();
+        
+        // 2. Limpar dados de armazenamento (localStorage, cookies, serviceWorkers, indexedDB)
+        await defaultSession.clearStorageData({
+            storages: [
+                'appcache',
+                'cookies',
+                'filesystem',
+                'indexdb',
+                'localstorage',
+                'shadercache',
+                'websql',
+                'serviceworkers',
+                'cachestorage'
+            ]
+        });
+
+        console.log('[Main] Cache e dados de armazenamento limpos com sucesso.');
+        return { success: true, message: 'Cache e armazenamento zerados com sucesso!' };
+    } catch (err) {
+        console.error('[Main] Erro ao limpar cache:', err);
+        return { success: false, message: `Erro ao limpar cache: ${err.message}` };
+    }
+});
+
 // Permitir certificados de desenvolvimento locais em localhost / 127.0.0.1 sem bloquear conexões HTTP/HTTPS locais
 app.on('certificate-error', (event, webContents, url, error, certificate, callback) => {
     if (url.startsWith('https://localhost') || url.startsWith('https://127.0.0.1') || url.includes('localhost:')) {
         event.preventDefault();
-        callback(true); // Ignora erros de SSL autoassinado para desenvolvimento em localhost
+        callback(true);
     } else {
         callback(false);
     }

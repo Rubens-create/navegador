@@ -6,6 +6,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnBack = document.getElementById('btn-back');
     const btnForward = document.getElementById('btn-forward');
     const btnReload = document.getElementById('btn-reload');
+    const btnClearTabCache = document.getElementById('btn-clear-tab-cache');
     const btnHome = document.getElementById('btn-home');
     const addressInput = document.getElementById('address-input');
     const loadingSpinner = document.getElementById('tab-loading-spinner');
@@ -19,6 +20,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const toggleProtection = document.getElementById('toggle-protection');
     const protectionBadge = document.getElementById('protection-badge');
     const protectionDot = document.getElementById('protection-status-dot');
+    const btnClearAllCache = document.getElementById('btn-clear-all-cache');
     
     // Diagnóstico
     const diagAffinity = document.getElementById('diag-affinity');
@@ -100,6 +102,35 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    // Limpeza de TODO o Cache Geral e Armazenamento (cookies, localStorage, Service Workers)
+    if (btnClearAllCache) {
+        btnClearAllCache.addEventListener('click', async () => {
+            if (!window.electronAPI || !window.electronAPI.clearCache) return;
+            
+            const originalText = btnClearAllCache.textContent;
+            btnClearAllCache.textContent = 'Limpando...';
+            btnClearAllCache.disabled = true;
+
+            try {
+                const res = await window.electronAPI.clearCache();
+                if (res.success) {
+                    // Recarregar a webview ativa ignorando cache
+                    const wv = getActiveWebview();
+                    if (wv) wv.reloadIgnoringCache();
+
+                    alert('Cache HTTP, cookies, localStorage e Service Workers zerados com sucesso!');
+                } else {
+                    alert(`Falha ao limpar cache: ${res.message}`);
+                }
+            } catch (err) {
+                console.error('Erro ao limpar cache:', err);
+            } finally {
+                btnClearAllCache.textContent = originalText;
+                btnClearAllCache.disabled = false;
+            }
+        });
+    }
+
     btnSettings.addEventListener('click', () => {
         updateProtectionDiagnostics();
         settingsModal.classList.add('open');
@@ -171,7 +202,6 @@ document.addEventListener('DOMContentLoaded', () => {
     function setupWebviewEvents(tabData) {
         const { webview, tabEl } = { webview: tabData.webviewEl, tabEl: tabData.tabEl };
 
-        // Intercepta solicitações de nova janela e abre como UMA NOVA ABA protegida
         webview.addEventListener('new-window', (e) => {
             e.preventDefault();
             console.log('[Renderer] Interceptada nova janela para URL:', e.url);
@@ -285,12 +315,10 @@ document.addEventListener('DOMContentLoaded', () => {
         let url = input.trim();
         if (!url) return DEFAULT_URL;
 
-        // 1. Se já contiver protocolo http:// ou https://, usa diretamente
         if (/^https?:\/\//i.test(url)) {
             return url;
         }
 
-        // 2. Detecta localhost, 127.0.0.1, IPs locais ou portas personalizadas (ex: :3000, :8080)
         const isLocalhostOrIP = /^localhost(:[0-9]+)?(\/.*)?$/i.test(url) ||
                                 /^127\.0\.0\.1(:[0-9]+)?(\/.*)?$/i.test(url) ||
                                 /^::1(:[0-9]+)?(\/.*)?$/i.test(url) ||
@@ -298,18 +326,17 @@ document.addEventListener('DOMContentLoaded', () => {
                                 /^[^:\s]+:[0-9]+(\/.*)?$/i.test(url);
 
         if (isLocalhostOrIP) {
-            return 'http://' + url; // Servidores locais de desenvolvimento usam HTTP por padrão!
+            return 'http://' + url;
         }
 
-        // 3. Se contiver espaço ou não tiver ponto nem porta, faz pesquisa no Google
         if (url.includes(' ') || !url.includes('.')) {
             return `https://www.google.com/search?q=${encodeURIComponent(url)}`;
         }
 
-        // 4. Caso padrão para domínios da web (ex: google.com, github.com)
         return 'https://' + url;
     }
 
+    // Ações dos Botões de Navegação
     btnBack.addEventListener('click', () => {
         const wv = getActiveWebview();
         if (wv && wv.canGoBack()) wv.goBack();
@@ -324,6 +351,17 @@ document.addEventListener('DOMContentLoaded', () => {
         const wv = getActiveWebview();
         if (wv) wv.reload();
     });
+
+    // Botão de Forçar Recarregamento sem Cache (Hard Reload)
+    if (btnClearTabCache) {
+        btnClearTabCache.addEventListener('click', () => {
+            const wv = getActiveWebview();
+            if (wv) {
+                console.log('[Renderer] Forçando recarregamento ignorando cache...');
+                wv.reloadIgnoringCache();
+            }
+        });
+    }
 
     btnHome.addEventListener('click', () => {
         const wv = getActiveWebview();
@@ -341,6 +379,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     newTabBtn.addEventListener('click', () => createTab());
 
+    // Atalhos de teclado avançados (Ctrl+T, Ctrl+W, Ctrl+Shift+R, Ctrl+F5)
     document.addEventListener('keydown', (e) => {
         if (e.ctrlKey && e.key === 't') {
             e.preventDefault();
@@ -348,6 +387,14 @@ document.addEventListener('DOMContentLoaded', () => {
         } else if (e.ctrlKey && e.key === 'w') {
             e.preventDefault();
             if (activeTabId) closeTab(activeTabId);
+        } else if ((e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'r') || (e.ctrlKey && e.key === 'F5')) {
+            // Hard Reload (Ctrl+Shift+R ou Ctrl+F5)
+            e.preventDefault();
+            const wv = getActiveWebview();
+            if (wv) {
+                console.log('[Renderer Shortcut] Hard reload ignorando cache');
+                wv.reloadIgnoringCache();
+            }
         }
     });
 
