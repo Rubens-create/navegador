@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session } = require('electron');
+const { app, BrowserWindow, ipcMain, session, Menu, clipboard } = require('electron');
 const path = require('path');
 const { setScreenProtection, getScreenProtection } = require('./native_protection');
 
@@ -112,11 +112,144 @@ app.on('browser-window-created', (event, window) => {
     });
 });
 
-// Interceptar criação de novas WebContents para garantir que links window.open funcionem com segurança
+// Interceptar criação de WebContents para suporte a F12, Inspecionar Elemento, Console e tratamento de links
 app.on('web-contents-created', (event, contents) => {
     contents.setWindowOpenHandler(({ url }) => {
         console.log('[Main] Requisição de nova janela para URL:', url);
         return { action: 'allow' };
+    });
+
+    // Captura de atalhos de teclado (F12, Ctrl+Shift+I, Ctrl+Shift+J, Ctrl+Shift+C) no nível nativo de WebContents
+    contents.on('before-input-event', (evt, input) => {
+        if (input.type !== 'keyDown') return;
+
+        const isCtrlOrCmd = process.platform === 'darwin' ? input.meta : input.control;
+
+        // F12 ou Ctrl+Shift+I -> Alternar DevTools
+        if (input.key === 'F12' || (isCtrlOrCmd && input.shift && input.key.toLowerCase() === 'i')) {
+            if (contents.isDevToolsOpened()) {
+                contents.closeDevTools();
+            } else {
+                contents.openDevTools();
+            }
+            evt.preventDefault();
+        }
+        // Ctrl+Shift+J -> Abrir Console/DevTools
+        else if (isCtrlOrCmd && input.shift && input.key.toLowerCase() === 'j') {
+            contents.openDevTools();
+            evt.preventDefault();
+        }
+        // Ctrl+Shift+C -> Abrir Inspecionar Elemento
+        else if (isCtrlOrCmd && input.shift && input.key.toLowerCase() === 'c') {
+            contents.openDevTools();
+            evt.preventDefault();
+        }
+    });
+
+    // Menu de contexto nativo ao clicar com botão direito (Inspecionar, Console, Copiar, Colar, Navegação)
+    contents.on('context-menu', (evt, params) => {
+        const menuTemplate = [];
+
+        // 1. Se for um link
+        if (params.linkURL) {
+            menuTemplate.push({
+                label: 'Abrir link em nova aba',
+                click: () => {
+                    if (mainWindow && !mainWindow.isDestroyed()) {
+                        mainWindow.webContents.send('open-new-tab', params.linkURL);
+                    }
+                }
+            });
+            menuTemplate.push({
+                label: 'Copiar endereço do link',
+                click: () => {
+                    clipboard.writeText(params.linkURL);
+                }
+            });
+            menuTemplate.push({ type: 'separator' });
+        }
+
+        // 2. Se for imagem
+        if (params.mediaType === 'image' && params.srcURL) {
+            menuTemplate.push({
+                label: 'Copiar endereço da imagem',
+                click: () => {
+                    clipboard.writeText(params.srcURL);
+                }
+            });
+            menuTemplate.push({ type: 'separator' });
+        }
+
+        // 3. Se houver texto selecionado
+        if (params.selectionText) {
+            menuTemplate.push({
+                label: 'Copiar',
+                role: 'copy'
+            });
+            menuTemplate.push({
+                label: `Pesquisar no Google por "${params.selectionText.length > 25 ? params.selectionText.substring(0, 25) + '...' : params.selectionText}"`,
+                click: () => {
+                    const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(params.selectionText)}`;
+                    if (mainWindow && !mainWindow.isDestroyed()) {
+                        mainWindow.webContents.send('open-new-tab', searchUrl);
+                    }
+                }
+            });
+            menuTemplate.push({ type: 'separator' });
+        } else if (params.isEditable) {
+            menuTemplate.push({ label: 'Desfazer', role: 'undo' });
+            menuTemplate.push({ label: 'Refazer', role: 'redo' });
+            menuTemplate.push({ type: 'separator' });
+            menuTemplate.push({ label: 'Recortar', role: 'cut' });
+            menuTemplate.push({ label: 'Copiar', role: 'copy' });
+            menuTemplate.push({ label: 'Colar', role: 'paste' });
+            menuTemplate.push({ label: 'Selecionar tudo', role: 'selectAll' });
+            menuTemplate.push({ type: 'separator' });
+        } else if (!params.linkURL) {
+            // Navegação padrão
+            menuTemplate.push({
+                label: 'Voltar',
+                enabled: contents.canGoBack(),
+                click: () => contents.goBack()
+            });
+            menuTemplate.push({
+                label: 'Avançar',
+                enabled: contents.canGoForward(),
+                click: () => contents.goForward()
+            });
+            menuTemplate.push({
+                label: 'Recarregar',
+                click: () => contents.reload()
+            });
+            menuTemplate.push({ type: 'separator' });
+        }
+
+        // 4. Opções do Desenvolvedor: Inspecionar e Console
+        menuTemplate.push({
+            label: 'Inspecionar',
+            accelerator: 'Ctrl+Shift+I',
+            click: () => {
+                contents.inspectElement(params.x, params.y);
+                if (contents.isDevToolsOpened()) {
+                    contents.devToolsWebContents?.focus();
+                }
+            }
+        });
+
+        menuTemplate.push({
+            label: 'Console / Ferramentas do Desenvolvedor',
+            accelerator: 'F12',
+            click: () => {
+                if (contents.isDevToolsOpened()) {
+                    contents.closeDevTools();
+                } else {
+                    contents.openDevTools();
+                }
+            }
+        });
+
+        const menu = Menu.buildFromTemplate(menuTemplate);
+        menu.popup();
     });
 });
 

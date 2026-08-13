@@ -18,5 +18,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
      * Limpa todo o cache e dados de armazenamento do navegador (cookies, localStorage, service workers)
      * @returns {Promise<{success: boolean, message: string}>}
      */
-    clearCache: () => ipcRenderer.invoke('clear-cache')
+    clearCache: () => ipcRenderer.invoke('clear-cache'),
+
+    /**
+     * Registra listener para requisição de nova aba vinda do menu de contexto
+     * @param {function(string): void} callback 
+     */
+    onOpenNewTab: (callback) => ipcRenderer.on('open-new-tab', (event, url) => callback(url))
 });

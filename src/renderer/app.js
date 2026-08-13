@@ -379,21 +379,64 @@ document.addEventListener('DOMContentLoaded', () => {
 
     newTabBtn.addEventListener('click', () => createTab());
 
-    // Atalhos de teclado avançados (Ctrl+T, Ctrl+W, Ctrl+Shift+R, Ctrl+F5)
+    // Botão de DevTools / Console no Header
+    const btnDevtools = document.getElementById('btn-devtools');
+    if (btnDevtools) {
+        btnDevtools.addEventListener('click', () => {
+            const wv = getActiveWebview();
+            if (wv) {
+                if (wv.isDevToolsOpened()) {
+                    wv.closeDevTools();
+                } else {
+                    wv.openDevTools();
+                }
+            }
+        });
+    }
+
+    // Ouvir comando IPC de abrir nova aba (ex: botão direito -> abrir link em nova aba)
+    if (window.electronAPI && window.electronAPI.onOpenNewTab) {
+        window.electronAPI.onOpenNewTab((url) => {
+            console.log('[Renderer IPC] Abrindo nova aba vinda do menu de contexto:', url);
+            createTab(url);
+        });
+    }
+
+    // Atalhos de teclado avançados (Ctrl+T, Ctrl+W, Ctrl+Shift+R, Ctrl+F5, F12, Ctrl+Shift+I/J/C)
     document.addEventListener('keydown', (e) => {
-        if (e.ctrlKey && e.key === 't') {
+        const isCtrlOrCmd = e.ctrlKey || e.metaKey;
+
+        if (isCtrlOrCmd && e.key.toLowerCase() === 't') {
             e.preventDefault();
             createTab();
-        } else if (e.ctrlKey && e.key === 'w') {
+        } else if (isCtrlOrCmd && e.key.toLowerCase() === 'w') {
             e.preventDefault();
             if (activeTabId) closeTab(activeTabId);
-        } else if ((e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'r') || (e.ctrlKey && e.key === 'F5')) {
+        } else if ((isCtrlOrCmd && e.shiftKey && e.key.toLowerCase() === 'r') || (isCtrlOrCmd && e.key === 'F5')) {
             // Hard Reload (Ctrl+Shift+R ou Ctrl+F5)
             e.preventDefault();
             const wv = getActiveWebview();
             if (wv) {
                 console.log('[Renderer Shortcut] Hard reload ignorando cache');
                 wv.reloadIgnoringCache();
+            }
+        } else if (e.key === 'F12' || (isCtrlOrCmd && e.shiftKey && e.key.toLowerCase() === 'i')) {
+            // F12 ou Ctrl+Shift+I -> Alternar DevTools
+            e.preventDefault();
+            const wv = getActiveWebview();
+            if (wv) {
+                if (wv.isDevToolsOpened()) {
+                    wv.closeDevTools();
+                } else {
+                    wv.openDevTools();
+                }
+            }
+        } else if (isCtrlOrCmd && e.shiftKey && (e.key.toLowerCase() === 'j' || e.key.toLowerCase() === 'c')) {
+            // Ctrl+Shift+J ou Ctrl+Shift+C -> Abrir Console/DevTools
+            e.preventDefault();
+            const wv = getActiveWebview();
+            if (wv) {
+                wv.openDevTools();
             }
         }
     });
