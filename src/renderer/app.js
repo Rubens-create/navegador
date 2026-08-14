@@ -154,6 +154,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const webview = document.createElement('webview');
         webview.setAttribute('id', `wv-${tabId}`);
         webview.setAttribute('src', normalizeUrl(url));
+        webview.setAttribute('partition', 'persist:navegador');
         webview.setAttribute('allowpopups', 'true');
         webview.style.display = 'none';
 

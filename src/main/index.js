@@ -62,12 +62,14 @@ function applyProtectionToAllWindows(enable) {
 ipcMain.handle('clear-cache', async () => {
     try {
         const defaultSession = session.defaultSession;
+        const navSession = session.fromPartition('persist:navegador');
         
         // 1. Limpar cache HTTP de imagens, scripts e CSS
         await defaultSession.clearCache();
+        await navSession.clearCache();
         
         // 2. Limpar dados de armazenamento (localStorage, cookies, serviceWorkers, indexedDB)
-        await defaultSession.clearStorageData({
+        const storageOptions = {
             storages: [
                 'appcache',
                 'cookies',
@@ -79,13 +81,27 @@ ipcMain.handle('clear-cache', async () => {
                 'serviceworkers',
                 'cachestorage'
             ]
-        });
+        };
+
+        await defaultSession.clearStorageData(storageOptions);
+        await navSession.clearStorageData(storageOptions);
 
         console.log('[Main] Cache e dados de armazenamento limpos com sucesso.');
         return { success: true, message: 'Cache e armazenamento zerados com sucesso!' };
     } catch (err) {
         console.error('[Main] Erro ao limpar cache:', err);
         return { success: false, message: `Erro ao limpar cache: ${err.message}` };
+    }
+});
+
+// Garantir que todas as sessões e cookies sejam forçados a salvar no disco antes de fechar o app
+app.on('before-quit', async (event) => {
+    console.log('[Main] Salvando cookies, logins e sessão no disco antes de fechar...');
+    try {
+        await session.defaultSession.flushStorageData();
+        await session.fromPartition('persist:navegador').flushStorageData();
+    } catch (err) {
+        console.error('[Main] Erro ao salvar sessão no disco:', err);
     }
 });
 
