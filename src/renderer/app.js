@@ -380,6 +380,44 @@ document.addEventListener('DOMContentLoaded', () => {
 
     newTabBtn.addEventListener('click', () => createTab());
 
+    // Estado do Modo Mobile
+    let isMobileMode = false;
+    const MOBILE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1';
+    let defaultDesktopUA = '';
+
+    const btnMobileToggle = document.getElementById('btn-mobile-toggle');
+    if (btnMobileToggle) {
+        btnMobileToggle.addEventListener('click', () => {
+            isMobileMode = !isMobileMode;
+            const wv = getActiveWebview();
+
+            if (isMobileMode) {
+                btnMobileToggle.classList.add('active');
+                webviewContainer.classList.add('mobile-mode');
+                if (wv) {
+                    try {
+                        if (!defaultDesktopUA) defaultDesktopUA = wv.getUserAgent();
+                        wv.setUserAgent(MOBILE_UA);
+                        wv.reload();
+                    } catch (e) {
+                        console.error('Erro ao definir UserAgent Mobile:', e);
+                    }
+                }
+            } else {
+                btnMobileToggle.classList.remove('active');
+                webviewContainer.classList.remove('mobile-mode');
+                if (wv) {
+                    try {
+                        if (defaultDesktopUA) wv.setUserAgent(defaultDesktopUA);
+                        wv.reload();
+                    } catch (e) {
+                        console.error('Erro ao restaurar UserAgent Desktop:', e);
+                    }
+                }
+            }
+        });
+    }
+
     // Botão de DevTools / Console no Header
     const btnDevtools = document.getElementById('btn-devtools');
     if (btnDevtools) {

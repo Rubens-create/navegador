@@ -115,21 +115,39 @@ app.on('certificate-error', (event, webContents, url, error, certificate, callba
     }
 });
 
-// Ouvinte Global: Sempre que QUALQUER nova janela/popup for criada no Electron, aplica a proteção automaticamente
+// Ouvinte Global: Sempre que QUALQUER nova janela/popup (incluindo DevTools) for criada no Electron, aplica a proteção imediatamente
 app.on('browser-window-created', (event, window) => {
-    console.log('[Main] Nova janela detectada. Configurando proteção nativa...');
+    console.log('[Main] Nova janela detectada. Aplicando proteção nativa imediata...');
+    
+    // Aplicar imediatamente sem aguardar ready-to-show (vital para a janela do DevTools)
+    if (window && !window.isDestroyed()) {
+        setScreenProtection(window, isProtectionEnabled);
+    }
+
     window.once('ready-to-show', () => {
-        setImmediate(() => {
-            if (window && !window.isDestroyed()) {
-                console.log('[Main] Aplicando SetWindowDisplayAffinity na nova janela...');
-                setScreenProtection(window, isProtectionEnabled);
-            }
-        });
+        if (window && !window.isDestroyed()) {
+            setScreenProtection(window, isProtectionEnabled);
+        }
+    });
+
+    window.on('show', () => {
+        if (window && !window.isDestroyed()) {
+            setScreenProtection(window, isProtectionEnabled);
+        }
     });
 });
 
 // Interceptar criação de WebContents para suporte a F12, Inspecionar Elemento, Console e tratamento de links
 app.on('web-contents-created', (event, contents) => {
+    // Quando o DevTools for aberto em qualquer WebContents, forçar aplicação da proteção em todas as janelas ativas
+    contents.on('devtools-opened', () => {
+        console.log('[Main] DevTools aberto. Re-aplicando proteção contra captura de tela em todas as janelas...');
+        applyProtectionToAllWindows(isProtectionEnabled);
+        setTimeout(() => {
+            applyProtectionToAllWindows(isProtectionEnabled);
+        }, 100);
+    });
+
     contents.setWindowOpenHandler(({ url }) => {
         console.log('[Main] Requisição de nova janela para URL:', url);
         return { action: 'allow' };
