@@ -200,8 +200,47 @@ document.addEventListener('DOMContentLoaded', () => {
         activateTab(tabId);
     }
 
+    /**
+     * Funções utilitárias seguras para acessar métodos do Webview sem disparar exceções
+     * caso o evento 'dom-ready' ainda não tenha sido emitido pelo Electron.
+     */
+    function safeGetURL(wv, fallback = '') {
+        if (!wv) return fallback;
+        try {
+            return wv.getURL() || fallback;
+        } catch (e) {
+            return fallback;
+        }
+    }
+
+    function safeCanGoBack(wv) {
+        if (!wv) return false;
+        try {
+            return wv.canGoBack();
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function safeCanGoForward(wv) {
+        if (!wv) return false;
+        try {
+            return wv.canGoForward();
+        } catch (e) {
+            return false;
+        }
+    }
+
     function setupWebviewEvents(tabData) {
         const { webview, tabEl } = { webview: tabData.webviewEl, tabEl: tabData.tabEl };
+
+        webview.addEventListener('dom-ready', () => {
+            tabData.isReady = true;
+            if (activeTabId === tabData.id) {
+                addressInput.value = safeGetURL(webview, tabData.url);
+                updateNavState();
+            }
+        });
 
         webview.addEventListener('new-window', (e) => {
             e.preventDefault();
@@ -270,7 +309,7 @@ document.addEventListener('DOMContentLoaded', () => {
         targetTab.tabEl.classList.add('active');
         activeTabId = tabId;
 
-        addressInput.value = targetTab.webviewEl.getURL() || targetTab.url;
+        addressInput.value = safeGetURL(targetTab.webviewEl, targetTab.url);
         updateNavState();
 
         targetTab.tabEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -303,10 +342,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function updateNavState() {
         const wv = getActiveWebview();
-        if (wv) {
-            btnBack.disabled = !wv.canGoBack();
-            btnForward.disabled = !wv.canGoForward();
-        }
+        btnBack.disabled = !safeCanGoBack(wv);
+        btnForward.disabled = !safeCanGoForward(wv);
     }
 
     /**
