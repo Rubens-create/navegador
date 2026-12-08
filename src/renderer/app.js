@@ -14,6 +14,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Referências do Modal de Configurações
     const btnSettings = document.getElementById('btn-settings');
+    const btnExtensions = document.getElementById('btn-extensions');
+    const extensionsCountBadge = document.getElementById('extensions-count-badge');
     const settingsModal = document.getElementById('settings-modal');
     const closeSettingsBtn = document.getElementById('close-settings-btn');
     const btnSaveModal = document.getElementById('btn-save-modal');
@@ -21,6 +23,36 @@ document.addEventListener('DOMContentLoaded', () => {
     const protectionBadge = document.getElementById('protection-badge');
     const protectionDot = document.getElementById('protection-status-dot');
     const btnClearAllCache = document.getElementById('btn-clear-all-cache');
+    const modalTabBtns = document.querySelectorAll('.modal-tab-btn');
+    const modalTabPanels = document.querySelectorAll('.modal-tab-panel');
+
+    // Referências de Favoritos (Bookmarks)
+    const btnBookmark = document.getElementById('btn-bookmark');
+    const btnBookmarksToggle = document.getElementById('btn-bookmarks-toggle');
+    const bookmarksBar = document.getElementById('bookmarks-bar');
+    const bookmarksList = document.getElementById('bookmarks-list');
+    const bookmarkPopover = document.getElementById('bookmark-popover');
+    const closeBookmarkPopoverBtn = document.getElementById('close-bookmark-popover');
+    const bookmarkTitleInput = document.getElementById('bookmark-title-input');
+    const btnSaveBookmark = document.getElementById('btn-save-bookmark');
+    const btnRemoveBookmark = document.getElementById('btn-remove-bookmark');
+
+    // Referências de Extensões
+    const toggleExtensionsGlobal = document.getElementById('toggle-extensions-global');
+    const extensionsGlobalBadge = document.getElementById('extensions-global-badge');
+    const btnAddExtensionFolder = document.getElementById('btn-add-extension-folder');
+    const btnScanLocalExtensions = document.getElementById('btn-scan-local-extensions');
+    const extensionsFeedback = document.getElementById('extensions-feedback');
+    const extensionsList = document.getElementById('extensions-list');
+    const localExtensionsPanel = document.getElementById('local-extensions-panel');
+    const localExtensionsList = document.getElementById('local-extensions-list');
+    const closeLocalExtensionsBtn = document.getElementById('close-local-extensions');
+
+    // Referências de Desempenho & RAM
+    const perfRamBadge = document.getElementById('perf-ram-badge');
+    const perfRamDetails = document.getElementById('perf-ram-details');
+    const btnFreeRam = document.getElementById('btn-free-ram');
+    const selectAutoSuspend = document.getElementById('select-auto-suspend');
     
     // Diagnóstico
     const diagAffinity = document.getElementById('diag-affinity');
@@ -32,6 +64,11 @@ document.addEventListener('DOMContentLoaded', () => {
     let tabs = [];
     let activeTabId = null;
     let tabCounter = 0;
+    let bookmarks = [];
+    let showBookmarksBar = true;
+    let currentPopoverBookmarkId = null;
+    let autoSuspendMinutes = 5;
+    let perfRefreshTimer = null;
     const DEFAULT_URL = 'https://www.google.com';
 
     // =========================================================================
@@ -131,12 +168,50 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    btnSettings.addEventListener('click', () => {
-        updateProtectionDiagnostics();
-        settingsModal.classList.add('open');
+    function switchSettingsTab(tabName) {
+        modalTabBtns.forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.tab === tabName);
+        });
+        modalTabPanels.forEach(panel => {
+            panel.classList.toggle('active', panel.id === `panel-${tabName}`);
+        });
+
+        if (tabName === 'extensions') {
+            refreshExtensionsUI();
+        } else if (tabName === 'performance') {
+            refreshPerformanceUI();
+        }
+    }
+
+    modalTabBtns.forEach(btn => {
+        btn.addEventListener('click', () => switchSettingsTab(btn.dataset.tab));
     });
 
-    const closeModal = () => settingsModal.classList.remove('open');
+    function openSettingsModal(initialTab = 'general') {
+        updateProtectionDiagnostics();
+        switchSettingsTab(initialTab);
+        settingsModal.classList.add('open');
+
+        if (perfRefreshTimer) clearInterval(perfRefreshTimer);
+        perfRefreshTimer = setInterval(() => {
+            if (settingsModal.classList.contains('open') && document.getElementById('panel-performance')?.classList.contains('active')) {
+                refreshPerformanceUI();
+            }
+        }, 2500);
+    }
+
+    btnSettings.addEventListener('click', () => openSettingsModal('general'));
+    if (btnExtensions) {
+        btnExtensions.addEventListener('click', () => openSettingsModal('extensions'));
+    }
+
+    const closeModal = () => {
+        settingsModal.classList.remove('open');
+        if (perfRefreshTimer) {
+            clearInterval(perfRefreshTimer);
+            perfRefreshTimer = null;
+        }
+    };
     closeSettingsBtn.addEventListener('click', closeModal);
     btnSaveModal.addEventListener('click', closeModal);
     settingsModal.addEventListener('click', (e) => {
@@ -144,21 +219,588 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // =========================================================================
+    // Lógica de Favoritos (Bookmarks)
+    // =========================================================================
+
+    async function loadBookmarks() {
+        if (!window.electronAPI?.getBookmarks) return;
+        try {
+            const res = await window.electronAPI.getBookmarks();
+            bookmarks = Array.isArray(res.bookmarks) ? res.bookmarks : [];
+            showBookmarksBar = res.showBookmarksBar !== false;
+            renderBookmarksBar();
+            updateBookmarkButtonState();
+        } catch (err) {
+            console.error('Erro ao carregar favoritos:', err);
+        }
+    }
+
+    function getActiveTabObj() {
+        return tabs.find(t => t.id === activeTabId) || null;
+    }
+
+    function getCurrentTabUrlAndMeta() {
+        const tab = getActiveTabObj();
+        if (!tab) return null;
+        const url = safeGetURL(tab.webviewEl, tab.url);
+        return {
+            url,
+            title: tab.title && tab.title !== 'Nova Aba' ? tab.title : url,
+            favicon: tab.faviconUrl || ''
+        };
+    }
+
+    function updateBookmarkButtonState() {
+        if (!btnBookmark) return;
+        const meta = getCurrentTabUrlAndMeta();
+        const isBookmarked = Boolean(meta && bookmarks.some(b => b.url === meta.url));
+        btnBookmark.classList.toggle('bookmarked', isBookmarked);
+        btnBookmark.title = isBookmarked ? 'Editar favorito (Ctrl+D)' : 'Favoritar esta página (Ctrl+D)';
+    }
+
+    function renderBookmarksBar() {
+        if (!bookmarksBar || !bookmarksList) return;
+
+        if (!showBookmarksBar || (bookmarks.length === 0 && !btnBookmarksToggle?.classList.contains('active'))) {
+            bookmarksBar.classList.add('hidden');
+        } else {
+            bookmarksBar.classList.remove('hidden');
+        }
+
+        if (btnBookmarksToggle) {
+            btnBookmarksToggle.classList.toggle('active', showBookmarksBar);
+        }
+
+        bookmarksList.innerHTML = '';
+        if (bookmarks.length === 0) {
+            const hint = document.createElement('span');
+            hint.className = 'bookmarks-empty-hint';
+            hint.textContent = 'Nenhum favorito salvo — clique na estrela (☆) na barra de endereços ou pressione Ctrl+D.';
+            bookmarksList.appendChild(hint);
+            return;
+        }
+
+        const fragment = document.createDocumentFragment();
+        for (const bm of bookmarks) {
+            const item = document.createElement('div');
+            item.className = 'bookmark-item';
+            item.title = `${bm.title}\n${bm.url}`;
+
+            const fav = document.createElement('span');
+            fav.className = 'bookmark-favicon';
+            if (bm.favicon) {
+                const img = document.createElement('img');
+                img.src = bm.favicon;
+                img.alt = '';
+                img.onerror = () => { fav.textContent = '★'; };
+                fav.appendChild(img);
+            } else {
+                fav.textContent = '★';
+            }
+
+            const titleSpan = document.createElement('span');
+            titleSpan.className = 'bookmark-title';
+            titleSpan.textContent = bm.title || bm.url;
+
+            const removeBtn = document.createElement('button');
+            removeBtn.className = 'bookmark-remove';
+            removeBtn.title = 'Remover favorito';
+            removeBtn.textContent = '×';
+            removeBtn.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                await removeBookmarkByFilter({ id: bm.id });
+            });
+
+            item.addEventListener('click', (e) => {
+                if (e.ctrlKey || e.metaKey) {
+                    createTab(bm.url);
+                } else {
+                    navigateActiveTab(bm.url);
+                }
+            });
+
+            item.addEventListener('auxclick', (e) => {
+                if (e.button === 1) {
+                    e.preventDefault();
+                    createTab(bm.url);
+                }
+            });
+
+            item.appendChild(fav);
+            item.appendChild(titleSpan);
+            item.appendChild(removeBtn);
+            fragment.appendChild(item);
+        }
+        bookmarksList.appendChild(fragment);
+    }
+
+    async function removeBookmarkByFilter(filter) {
+        if (!window.electronAPI?.removeBookmark) return;
+        const res = await window.electronAPI.removeBookmark(filter);
+        bookmarks = res.bookmarks || [];
+        renderBookmarksBar();
+        updateBookmarkButtonState();
+    }
+
+    function closeBookmarkPopover() {
+        if (bookmarkPopover) bookmarkPopover.classList.remove('open');
+        currentPopoverBookmarkId = null;
+    }
+
+    async function handleBookmarkAction() {
+        if (!window.electronAPI?.addBookmark) return;
+        const meta = getCurrentTabUrlAndMeta();
+        if (!meta || !meta.url) return;
+
+        let existing = bookmarks.find(b => b.url === meta.url);
+        if (!existing) {
+            const res = await window.electronAPI.addBookmark(meta);
+            bookmarks = res.bookmarks || [];
+            if (!showBookmarksBar) {
+                showBookmarksBar = true;
+                await window.electronAPI.toggleBookmarksBar(true);
+            }
+            renderBookmarksBar();
+            updateBookmarkButtonState();
+            existing = bookmarks.find(b => b.url === meta.url);
+        }
+
+        if (existing && bookmarkPopover) {
+            currentPopoverBookmarkId = existing.id;
+            bookmarkTitleInput.value = existing.title || existing.url;
+            const rect = btnBookmark.getBoundingClientRect();
+            bookmarkPopover.style.top = `${rect.bottom + 8}px`;
+            bookmarkPopover.style.right = `${Math.max(12, window.innerWidth - rect.right)}px`;
+            bookmarkPopover.classList.add('open');
+            bookmarkTitleInput.focus();
+            bookmarkTitleInput.select();
+        }
+    }
+
+    if (btnBookmark) {
+        btnBookmark.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (bookmarkPopover?.classList.contains('open')) {
+                closeBookmarkPopover();
+            } else {
+                handleBookmarkAction();
+            }
+        });
+    }
+
+    if (closeBookmarkPopoverBtn) {
+        closeBookmarkPopoverBtn.addEventListener('click', closeBookmarkPopover);
+    }
+
+    if (btnSaveBookmark) {
+        btnSaveBookmark.addEventListener('click', async () => {
+            if (currentPopoverBookmarkId && window.electronAPI?.updateBookmark) {
+                const res = await window.electronAPI.updateBookmark({
+                    id: currentPopoverBookmarkId,
+                    title: bookmarkTitleInput.value
+                });
+                bookmarks = res.bookmarks || [];
+                renderBookmarksBar();
+            }
+            closeBookmarkPopover();
+        });
+    }
+
+    if (bookmarkTitleInput) {
+        bookmarkTitleInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') btnSaveBookmark?.click();
+            if (e.key === 'Escape') closeBookmarkPopover();
+        });
+    }
+
+    if (btnRemoveBookmark) {
+        btnRemoveBookmark.addEventListener('click', async () => {
+            if (currentPopoverBookmarkId) {
+                await removeBookmarkByFilter({ id: currentPopoverBookmarkId });
+            }
+            closeBookmarkPopover();
+        });
+    }
+
+    document.addEventListener('click', (e) => {
+        if (bookmarkPopover?.classList.contains('open') &&
+            !bookmarkPopover.contains(e.target) &&
+            e.target !== btnBookmark &&
+            !btnBookmark?.contains(e.target)) {
+            closeBookmarkPopover();
+        }
+    });
+
+    async function toggleBookmarksBarVisibility() {
+        showBookmarksBar = !showBookmarksBar;
+        if (window.electronAPI?.toggleBookmarksBar) {
+            await window.electronAPI.toggleBookmarksBar(showBookmarksBar);
+        }
+        renderBookmarksBar();
+    }
+
+    if (btnBookmarksToggle) {
+        btnBookmarksToggle.addEventListener('click', toggleBookmarksBarVisibility);
+    }
+
+    // =========================================================================
+    // Lógica de Extensões do Chromium
+    // =========================================================================
+
+    function showExtFeedback(message, isError = false) {
+        if (!extensionsFeedback) return;
+        extensionsFeedback.textContent = message;
+        extensionsFeedback.className = isError ? 'ext-feedback error' : 'ext-feedback';
+        extensionsFeedback.style.display = 'block';
+        setTimeout(() => {
+            extensionsFeedback.style.display = 'none';
+        }, 5000);
+    }
+
+    function createExtensionIconEl(iconDataUrl) {
+        const iconBox = document.createElement('div');
+        iconBox.className = 'ext-icon';
+        if (iconDataUrl) {
+            const img = document.createElement('img');
+            img.src = iconDataUrl;
+            img.alt = '';
+            iconBox.appendChild(img);
+        } else {
+            iconBox.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"></path></svg>`;
+        }
+        return iconBox;
+    }
+
+    function renderExtensionsState(state) {
+        if (!state) return;
+        const { extensionsEnabled, extensions } = state;
+
+        if (toggleExtensionsGlobal) toggleExtensionsGlobal.checked = extensionsEnabled;
+        if (extensionsGlobalBadge) {
+            extensionsGlobalBadge.textContent = extensionsEnabled ? 'Ativadas' : 'Desativadas';
+            extensionsGlobalBadge.className = extensionsEnabled ? 'badge badge-active' : 'badge badge-disabled';
+        }
+
+        const activeCount = extensionsEnabled ? extensions.filter(e => e.enabled && e.isLoaded).length : 0;
+        if (extensionsCountBadge) {
+            extensionsCountBadge.textContent = String(activeCount);
+            extensionsCountBadge.style.display = activeCount > 0 ? 'inline-flex' : 'none';
+        }
+
+        if (!extensionsList) return;
+        extensionsList.innerHTML = '';
+
+        if (!extensions || extensions.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'ext-empty';
+            empty.textContent = 'Nenhuma extensão adicionada ainda. Carregue uma pasta descompactada ou importe do Chrome/Edge.';
+            extensionsList.appendChild(empty);
+            return;
+        }
+
+        const fragment = document.createDocumentFragment();
+        for (const ext of extensions) {
+            const item = document.createElement('div');
+            item.className = 'ext-item';
+
+            const iconBox = createExtensionIconEl(ext.iconDataUrl);
+
+            const info = document.createElement('div');
+            info.className = 'ext-info';
+
+            const nameRow = document.createElement('div');
+            nameRow.className = 'ext-name-row';
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'ext-name';
+            nameSpan.textContent = ext.name;
+            const verSpan = document.createElement('span');
+            verSpan.className = 'ext-version';
+            verSpan.textContent = `v${ext.version}`;
+            nameRow.appendChild(nameSpan);
+            nameRow.appendChild(verSpan);
+
+            const desc = document.createElement('div');
+            desc.className = 'ext-desc';
+            desc.textContent = ext.description || ext.path;
+
+            info.appendChild(nameRow);
+            info.appendChild(desc);
+
+            const actions = document.createElement('div');
+            actions.className = 'ext-actions';
+
+            const pageToOpen = ext.popupPath || ext.optionsPath;
+            if (ext.isLoaded && ext.runtimeId && pageToOpen) {
+                const openBtn = document.createElement('button');
+                openBtn.className = 'btn btn-outline btn-sm';
+                openBtn.textContent = 'Abrir';
+                openBtn.title = 'Abrir interface/opções da extensão';
+                openBtn.addEventListener('click', () => {
+                    window.electronAPI.openExtensionPage(ext.runtimeId, pageToOpen, ext.name);
+                });
+                actions.appendChild(openBtn);
+            }
+
+            const switchLabel = document.createElement('label');
+            switchLabel.className = 'switch';
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.checked = Boolean(ext.enabled);
+            checkbox.addEventListener('change', async () => {
+                const res = await window.electronAPI.toggleExtension(ext.path, checkbox.checked);
+                if (!res.success) {
+                    showExtFeedback(res.error || 'Erro ao alternar extensão.', true);
+                }
+                renderExtensionsState(res.state || await window.electronAPI.getExtensionsState());
+            });
+            const slider = document.createElement('span');
+            slider.className = 'slider round';
+            switchLabel.appendChild(checkbox);
+            switchLabel.appendChild(slider);
+
+            const delBtn = document.createElement('button');
+            delBtn.className = 'btn btn-secondary btn-sm';
+            delBtn.textContent = 'Remover';
+            delBtn.addEventListener('click', async () => {
+                const res = await window.electronAPI.removeExtension(ext.path);
+                renderExtensionsState(res.state);
+            });
+
+            actions.appendChild(switchLabel);
+            actions.appendChild(delBtn);
+
+            item.appendChild(iconBox);
+            item.appendChild(info);
+            item.appendChild(actions);
+            fragment.appendChild(item);
+        }
+
+        extensionsList.appendChild(fragment);
+    }
+
+    async function refreshExtensionsUI() {
+        if (!window.electronAPI?.getExtensionsState) return;
+        const state = await window.electronAPI.getExtensionsState();
+        renderExtensionsState(state);
+    }
+
+    if (toggleExtensionsGlobal) {
+        toggleExtensionsGlobal.addEventListener('change', async (e) => {
+            const res = await window.electronAPI.setGlobalExtensionsEnabled(e.target.checked);
+            renderExtensionsState(res.state);
+            showExtFeedback(
+                e.target.checked ? 'Extensões ativadas na sessão do navegador.' : 'Extensões desativadas.',
+                false
+            );
+        });
+    }
+
+    if (btnAddExtensionFolder) {
+        btnAddExtensionFolder.addEventListener('click', async () => {
+            const res = await window.electronAPI.addExtensionFromDialog();
+            if (res.canceled) return;
+            if (res.success) {
+                showExtFeedback(`Extensão "${res.extension.name}" carregada com sucesso!`);
+                renderExtensionsState(res.state);
+            } else {
+                showExtFeedback(res.error || 'Falha ao carregar pasta da extensão.', true);
+                if (res.state) renderExtensionsState(res.state);
+            }
+        });
+    }
+
+    if (btnScanLocalExtensions) {
+        btnScanLocalExtensions.addEventListener('click', async () => {
+            const discovered = await window.electronAPI.scanLocalExtensions();
+            if (!localExtensionsPanel || !localExtensionsList) return;
+
+            localExtensionsList.innerHTML = '';
+            localExtensionsPanel.style.display = 'flex';
+
+            if (!discovered || discovered.length === 0) {
+                const empty = document.createElement('div');
+                empty.className = 'ext-empty';
+                empty.textContent = 'Nenhuma extensão encontrada nas pastas padrão do Chrome, Edge ou Brave.';
+                localExtensionsList.appendChild(empty);
+                return;
+            }
+
+            const fragment = document.createDocumentFragment();
+            for (const ext of discovered) {
+                const item = document.createElement('div');
+                item.className = 'ext-item';
+
+                const iconBox = createExtensionIconEl(ext.iconDataUrl);
+                const info = document.createElement('div');
+                info.className = 'ext-info';
+
+                const nameRow = document.createElement('div');
+                nameRow.className = 'ext-name-row';
+                const nameSpan = document.createElement('span');
+                nameSpan.className = 'ext-name';
+                nameSpan.textContent = ext.name;
+                const srcSpan = document.createElement('span');
+                srcSpan.className = 'ext-version';
+                srcSpan.textContent = `${ext.source} • v${ext.version}`;
+                nameRow.appendChild(nameSpan);
+                nameRow.appendChild(srcSpan);
+
+                const desc = document.createElement('div');
+                desc.className = 'ext-desc';
+                desc.textContent = ext.description || ext.path;
+
+                info.appendChild(nameRow);
+                info.appendChild(desc);
+
+                const actions = document.createElement('div');
+                actions.className = 'ext-actions';
+                const addBtn = document.createElement('button');
+                addBtn.className = ext.alreadyAdded ? 'btn btn-outline btn-sm' : 'btn btn-primary btn-sm';
+                addBtn.textContent = ext.alreadyAdded ? 'Adicionada' : '+ Ativar';
+                addBtn.disabled = Boolean(ext.alreadyAdded);
+                addBtn.addEventListener('click', async () => {
+                    addBtn.disabled = true;
+                    addBtn.textContent = 'Carregando...';
+                    const res = await window.electronAPI.addExtensionByPath(ext.path);
+                    if (res.success) {
+                        addBtn.textContent = 'Adicionada';
+                        addBtn.className = 'btn btn-outline btn-sm';
+                        showExtFeedback(`Extensão "${ext.name}" importada e ativada!`);
+                        renderExtensionsState(res.state);
+                    } else {
+                        addBtn.disabled = false;
+                        addBtn.textContent = '+ Ativar';
+                        showExtFeedback(res.error || 'Não foi possível carregar esta extensão.', true);
+                    }
+                });
+
+                actions.appendChild(addBtn);
+                item.appendChild(iconBox);
+                item.appendChild(info);
+                item.appendChild(actions);
+                fragment.appendChild(item);
+            }
+            localExtensionsList.appendChild(fragment);
+        });
+    }
+
+    if (closeLocalExtensionsBtn && localExtensionsPanel) {
+        closeLocalExtensionsBtn.addEventListener('click', () => {
+            localExtensionsPanel.style.display = 'none';
+        });
+    }
+
+    // =========================================================================
+    // Lógica de Desempenho, Economia de RAM e Suspensão de Abas
+    // =========================================================================
+
+    function suspendTab(tabData) {
+        if (!tabData || tabData.id === activeTabId || tabData.isSuspended || tabData.isAudible || !tabData.webviewEl) {
+            return false;
+        }
+        tabData.url = safeGetURL(tabData.webviewEl, tabData.url);
+        try {
+            tabData.webviewEl.remove();
+        } catch (e) {
+            // Ignora
+        }
+        tabData.webviewEl = null;
+        tabData.isSuspended = true;
+        tabData.isReady = false;
+        tabData.tabEl.classList.add('suspended');
+        tabData.tabEl.title = `${tabData.title} (Suspensa para economizar RAM — clique para reativar)`;
+        return true;
+    }
+
+    function suspendAllInactiveTabs() {
+        let count = 0;
+        for (const tab of tabs) {
+            if (suspendTab(tab)) count++;
+        }
+        return count;
+    }
+
+    async function refreshPerformanceUI() {
+        if (!window.electronAPI?.getPerformanceMetrics) return;
+        try {
+            const metrics = await window.electronAPI.getPerformanceMetrics();
+            autoSuspendMinutes = metrics.autoSuspendMinutes;
+            const suspendedCount = tabs.filter(t => t.isSuspended).length;
+
+            if (perfRamBadge) {
+                perfRamBadge.textContent = `${metrics.totalMemoryMB} MB RAM`;
+            }
+            if (perfRamDetails) {
+                perfRamDetails.textContent =
+                    `${metrics.processCount} processo(s) ativo(s) (${metrics.rendererCount} renderer) • ` +
+                    `${tabs.length} aba(s) aberta(s), ${suspendedCount} suspensa(s) em economia de RAM.`;
+            }
+            if (selectAutoSuspend) {
+                selectAutoSuspend.value = String(autoSuspendMinutes);
+            }
+        } catch (err) {
+            console.error('Erro ao consultar métricas de RAM:', err);
+        }
+    }
+
+    if (btnFreeRam) {
+        btnFreeRam.addEventListener('click', async () => {
+            const suspendedNow = suspendAllInactiveTabs();
+            if (window.electronAPI?.trimMemory) {
+                await window.electronAPI.trimMemory();
+            }
+            btnFreeRam.textContent = `Liberado (${suspendedNow} aba${suspendedNow === 1 ? '' : 's'})`;
+            setTimeout(() => {
+                btnFreeRam.textContent = 'Liberar RAM Agora';
+                refreshPerformanceUI();
+            }, 1000);
+        });
+    }
+
+    if (selectAutoSuspend) {
+        selectAutoSuspend.addEventListener('change', async (e) => {
+            autoSuspendMinutes = Number(e.target.value) || 0;
+            if (window.electronAPI?.setPerformanceConfig) {
+                await window.electronAPI.setPerformanceConfig({ autoSuspendMinutes });
+            }
+        });
+    }
+
+    // Verificação periódica leve (a cada 30s) para suspender abas ociosas
+    setInterval(() => {
+        if (autoSuspendMinutes <= 0) return;
+        const thresholdMs = autoSuspendMinutes * 60 * 1000;
+        const now = Date.now();
+        for (const tab of tabs) {
+            if (tab.id !== activeTabId && !tab.isSuspended && !tab.isAudible && (now - tab.lastActiveAt >= thresholdMs)) {
+                suspendTab(tab);
+            }
+        }
+    }, 30000);
+
+    // =========================================================================
     // Lógica de Gerenciamento de Abas e Webview
     // =========================================================================
 
-    function createTab(url = DEFAULT_URL) {
-        tabCounter++;
-        const tabId = `tab-${tabCounter}`;
-
+    function createWebviewForTab(tabData) {
         const webview = document.createElement('webview');
-        webview.setAttribute('id', `wv-${tabId}`);
-        webview.setAttribute('src', normalizeUrl(url));
+        webview.setAttribute('id', `wv-${tabData.id}`);
+        webview.setAttribute('src', normalizeUrl(tabData.url));
         webview.setAttribute('partition', 'persist:navegador');
         webview.setAttribute('allowpopups', 'true');
         webview.style.display = 'none';
 
         webviewContainer.appendChild(webview);
+        tabData.webviewEl = webview;
+        tabData.isReady = false;
+        tabData.isSuspended = false;
+        setupWebviewEvents(tabData);
+        return webview;
+    }
+
+    function createTab(url = DEFAULT_URL) {
+        tabCounter++;
+        const tabId = `tab-${tabCounter}`;
 
         const tabEl = document.createElement('div');
         tabEl.className = 'tab';
@@ -178,8 +820,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const tabData = {
             id: tabId,
             title: 'Nova Aba',
-            url: url,
-            webviewEl: webview,
+            url: normalizeUrl(url),
+            faviconUrl: '',
+            isReady: false,
+            isSuspended: false,
+            isAudible: false,
+            lastActiveAt: Date.now(),
+            webviewEl: null,
             tabEl: tabEl
         };
 
@@ -196,7 +843,7 @@ document.addEventListener('DOMContentLoaded', () => {
             closeTab(tabId);
         });
 
-        setupWebviewEvents(tabData);
+        createWebviewForTab(tabData);
         activateTab(tabId);
     }
 
@@ -236,10 +883,29 @@ document.addEventListener('DOMContentLoaded', () => {
 
         webview.addEventListener('dom-ready', () => {
             tabData.isReady = true;
+            if (isMobileMode) {
+                try {
+                    if (!defaultDesktopUA) defaultDesktopUA = webview.getUserAgent();
+                    if (webview.getUserAgent() !== MOBILE_UA) {
+                        webview.setUserAgent(MOBILE_UA);
+                    }
+                } catch (e) {
+                    // Ignora
+                }
+            }
             if (activeTabId === tabData.id) {
                 addressInput.value = safeGetURL(webview, tabData.url);
                 updateNavState();
+                updateBookmarkButtonState();
             }
+        });
+
+        webview.addEventListener('media-started-playing', () => {
+            tabData.isAudible = true;
+        });
+
+        webview.addEventListener('media-paused', () => {
+            tabData.isAudible = false;
         });
 
         webview.addEventListener('new-window', (e) => {
@@ -251,14 +917,23 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         webview.addEventListener('page-title-updated', (e) => {
-            tabData.title = e.title || 'Sem título';
-            tabEl.querySelector('.tab-title').textContent = tabData.title;
+            const nextTitle = e.title || 'Sem título';
+            if (tabData.title !== nextTitle) {
+                tabData.title = nextTitle;
+                tabEl.querySelector('.tab-title').textContent = tabData.title;
+                tabEl.title = tabData.title;
+            }
         });
 
         webview.addEventListener('page-favicon-updated', (e) => {
-            if (e.favicons && e.favicons.length > 0) {
+            if (e.favicons && e.favicons.length > 0 && tabData.faviconUrl !== e.favicons[0]) {
+                tabData.faviconUrl = e.favicons[0];
                 const faviconSpan = tabEl.querySelector('.tab-favicon');
-                faviconSpan.innerHTML = `<img src="${e.favicons[0]}" alt="" />`;
+                faviconSpan.innerHTML = '';
+                const img = document.createElement('img');
+                img.src = e.favicons[0];
+                img.alt = '';
+                faviconSpan.appendChild(img);
             }
         });
 
@@ -272,6 +947,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (activeTabId === tabData.id) {
                 loadingSpinner.classList.remove('loading');
                 updateNavState();
+                updateBookmarkButtonState();
             }
         });
 
@@ -284,6 +960,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (activeTabId === tabData.id) {
                 addressInput.value = e.url;
                 updateNavState();
+                updateBookmarkButtonState();
             }
         });
 
@@ -292,6 +969,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (activeTabId === tabData.id) {
                 addressInput.value = e.url;
                 updateNavState();
+                updateBookmarkButtonState();
             }
         });
     }
@@ -300,17 +978,32 @@ document.addEventListener('DOMContentLoaded', () => {
         const targetTab = tabs.find(t => t.id === tabId);
         if (!targetTab) return;
 
+        // Atualiza timestamp da aba que estava ativa anteriormente
+        const prevTab = getActiveTabObj();
+        if (prevTab && prevTab.id !== tabId) {
+            prevTab.lastActiveAt = Date.now();
+        }
+
+        // Se a aba estava suspensa para economizar RAM, recria o webview sob demanda
+        if (targetTab.isSuspended || !targetTab.webviewEl) {
+            targetTab.tabEl.classList.remove('suspended');
+            targetTab.tabEl.title = targetTab.title;
+            createWebviewForTab(targetTab);
+        }
+
         tabs.forEach(t => {
-            t.webviewEl.style.display = 'none';
+            if (t.webviewEl) t.webviewEl.style.display = 'none';
             t.tabEl.classList.remove('active');
         });
 
         targetTab.webviewEl.style.display = 'flex';
         targetTab.tabEl.classList.add('active');
+        targetTab.lastActiveAt = Date.now();
         activeTabId = tabId;
 
         addressInput.value = safeGetURL(targetTab.webviewEl, targetTab.url);
         updateNavState();
+        updateBookmarkButtonState();
 
         targetTab.tabEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
@@ -320,7 +1013,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (index === -1) return;
 
         const tabData = tabs[index];
-        tabData.webviewEl.remove();
+        if (tabData.webviewEl) {
+            try {
+                tabData.webviewEl.remove();
+            } catch (e) {
+                // Ignora
+            }
+            tabData.webviewEl = null;
+        }
         tabData.tabEl.remove();
 
         tabs.splice(index, 1);
@@ -332,6 +1032,22 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 createTab();
             }
+        }
+    }
+
+    function navigateActiveTab(rawUrl) {
+        const tab = getActiveTabObj();
+        if (!tab) return;
+        const normalized = normalizeUrl(rawUrl);
+        tab.url = normalized;
+        if (!tab.webviewEl) {
+            activateTab(tab.id);
+            return;
+        }
+        if (tab.isReady) {
+            tab.webviewEl.loadURL(normalized);
+        } else {
+            tab.webviewEl.setAttribute('src', normalized);
         }
     }
 
@@ -402,16 +1118,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     btnHome.addEventListener('click', () => {
-        const wv = getActiveWebview();
-        if (wv) wv.loadURL(DEFAULT_URL);
+        navigateActiveTab(DEFAULT_URL);
     });
 
     addressInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
-            const wv = getActiveWebview();
-            if (wv) {
-                wv.loadURL(normalizeUrl(addressInput.value));
-            }
+            navigateActiveTab(addressInput.value);
         }
     });
 
@@ -478,16 +1190,37 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Atalhos de teclado avançados (Ctrl+T, Ctrl+W, Ctrl+Shift+R, Ctrl+F5, F12, Ctrl+Shift+I/J/C)
+    // Ouvir atalhos encaminhados do foco dentro da webview (Ctrl+D, Ctrl+Shift+B, Ctrl+T, Ctrl+W)
+    if (window.electronAPI && window.electronAPI.onBrowserShortcut) {
+        window.electronAPI.onBrowserShortcut((action) => {
+            if (action === 'bookmark') {
+                handleBookmarkAction();
+            } else if (action === 'toggle-bookmarks-bar') {
+                toggleBookmarksBarVisibility();
+            } else if (action === 'new-tab') {
+                createTab();
+            } else if (action === 'close-tab' && activeTabId) {
+                closeTab(activeTabId);
+            }
+        });
+    }
+
+    // Atalhos de teclado avançados (Ctrl+T, Ctrl+W, Ctrl+D, Ctrl+Shift+B, Ctrl+Shift+R, Ctrl+F5, F12, Ctrl+Shift+I/J/C)
     document.addEventListener('keydown', (e) => {
         const isCtrlOrCmd = e.ctrlKey || e.metaKey;
 
-        if (isCtrlOrCmd && e.key.toLowerCase() === 't') {
+        if (isCtrlOrCmd && !e.shiftKey && e.key.toLowerCase() === 't') {
             e.preventDefault();
             createTab();
-        } else if (isCtrlOrCmd && e.key.toLowerCase() === 'w') {
+        } else if (isCtrlOrCmd && !e.shiftKey && e.key.toLowerCase() === 'w') {
             e.preventDefault();
             if (activeTabId) closeTab(activeTabId);
+        } else if (isCtrlOrCmd && !e.shiftKey && e.key.toLowerCase() === 'd') {
+            e.preventDefault();
+            handleBookmarkAction();
+        } else if (isCtrlOrCmd && e.shiftKey && e.key.toLowerCase() === 'b') {
+            e.preventDefault();
+            toggleBookmarksBarVisibility();
         } else if ((isCtrlOrCmd && e.shiftKey && e.key.toLowerCase() === 'r') || (isCtrlOrCmd && e.key === 'F5')) {
             // Hard Reload (Ctrl+Shift+R ou Ctrl+F5)
             e.preventDefault();
@@ -519,4 +1252,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     createTab();
     updateProtectionDiagnostics();
+    loadBookmarks();
+    refreshExtensionsUI();
+    refreshPerformanceUI();
 });

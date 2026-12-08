@@ -6,10 +6,10 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' 'unsafe-eval' https: http: data: ws: wss:;">
   <title>Sistema de Análise de Risco</title>
 
-  <!-- Google Fonts -->
+  <!-- Google Fonts (carregamento não-bloqueante para abertura instantânea) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -74,11 +74,27 @@
         <input type="text" id="address-input" class="address-input" placeholder="Digite uma URL (ex: localhost:3000 ou https://...) ou termo de busca..." spellcheck="false" autocomplete="off" />
         <div class="input-actions">
           <span class="loader-spinner" id="tab-loading-spinner"></span>
+          <button class="address-action-btn" id="btn-bookmark" title="Favoritar esta página (Ctrl+D)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+            </svg>
+          </button>
         </div>
       </div>
 
       <!-- Settings & Tools -->
       <div class="right-tools">
+        <button class="nav-btn" id="btn-bookmarks-toggle" title="Mostrar/Ocultar Barra de Favoritos (Ctrl+Shift+B)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+          </svg>
+        </button>
+        <button class="nav-btn extensions-trigger-btn" id="btn-extensions" title="Gerenciar Extensões">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"></path>
+          </svg>
+          <span class="extensions-badge" id="extensions-count-badge" style="display: none;">0</span>
+        </button>
         <button class="nav-btn" id="btn-mobile-toggle" title="Modo Mobile / Emulação de Celular">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
@@ -101,6 +117,29 @@
       </div>
     </nav>
 
+    <!-- Bookmarks Bar -->
+    <div class="bookmarks-bar" id="bookmarks-bar">
+      <div class="bookmarks-list" id="bookmarks-list">
+        <!-- Favoritos renderizados via JS -->
+      </div>
+    </div>
+
+    <!-- Bookmark Quick Popover -->
+    <div class="bookmark-popover" id="bookmark-popover">
+      <div class="popover-header">
+        <span>Favorito Salvo</span>
+        <button class="popover-close" id="close-bookmark-popover">&times;</button>
+      </div>
+      <div class="popover-field">
+        <label for="bookmark-title-input">Nome</label>
+        <input type="text" id="bookmark-title-input" placeholder="Nome do site" />
+      </div>
+      <div class="popover-actions">
+        <button class="btn btn-secondary btn-sm" id="btn-remove-bookmark">Remover</button>
+        <button class="btn btn-primary btn-sm" id="btn-save-bookmark">Concluído</button>
+      </div>
+    </div>
+
     <!-- Webviews Content Area -->
     <main class="content-viewport" id="webview-container">
       <!-- Elementos <webview> renderizados dinamicamente -->
@@ -119,62 +158,174 @@
           <button class="close-modal-btn" id="close-settings-btn">&times;</button>
         </div>
 
+        <div class="modal-tabs">
+          <button class="modal-tab-btn active" data-tab="general">Geral & Proteção</button>
+          <button class="modal-tab-btn" data-tab="extensions">Extensões</button>
+          <button class="modal-tab-btn" data-tab="performance">Desempenho & RAM</button>
+        </div>
+
         <div class="modal-body">
-          <!-- Card de Proteção contra Captura de Tela -->
-          <div class="setting-card">
-            <div class="setting-info">
-              <div class="setting-title-row">
-                <h3>Proteção contra captura de tela</h3>
-                <span class="badge badge-active" id="protection-badge">Ativada (WDA_EXCLUDEFROMCAPTURE)</span>
+          <!-- ABA 1: GERAL & PROTEÇÃO -->
+          <div class="modal-tab-panel active" id="panel-general">
+            <!-- Card de Proteção contra Captura de Tela -->
+            <div class="setting-card">
+              <div class="setting-info">
+                <div class="setting-title-row">
+                  <h3>Proteção contra captura de tela</h3>
+                  <span class="badge badge-active" id="protection-badge">Ativada (WDA_EXCLUDEFROMCAPTURE)</span>
+                </div>
+                <p class="setting-description">
+                  Utiliza a API nativa do Windows <code>SetWindowDisplayAffinity</code> via Node-API C++ para ocultar o conteúdo do navegador de capturas de tela (Snipping Tool, gravadores, gravações de tela e compartilhamento).
+                </p>
               </div>
-              <p class="setting-description">
-                Utiliza a API nativa do Windows <code>SetWindowDisplayAffinity</code> via Node-API C++ para ocultar o conteúdo do navegador de capturas de tela (Snipping Tool, gravadores, gravações de tela e compartilhamento).
-              </p>
+
+              <div class="setting-action">
+                <label class="switch">
+                  <input type="checkbox" id="toggle-protection" checked>
+                  <span class="slider round"></span>
+                </label>
+              </div>
             </div>
 
-            <div class="setting-action">
-              <label class="switch">
-                <input type="checkbox" id="toggle-protection" checked>
-                <span class="slider round"></span>
-              </label>
+            <!-- Card de Limpeza de Cache & Armazenamento -->
+            <div class="setting-card">
+              <div class="setting-info">
+                <div class="setting-title-row">
+                  <h3>Limpeza de Cache e Dados de Desenvolvedor</h3>
+                </div>
+                <p class="setting-description">
+                  Remove todo o cache HTTP (imagens, scripts, CSS), cookies, localStorage e Service Workers. Ideal para testar aplicações em <code>localhost</code>.
+                </p>
+              </div>
+
+              <div class="setting-action">
+                <button class="btn btn-secondary" id="btn-clear-all-cache">Limpar Cache Geral</button>
+              </div>
+            </div>
+
+            <!-- Diagnóstico Nativo Win32 & GetLastError() -->
+            <div class="diagnostic-card">
+              <h4>Diagnóstico Detalhado do Addon C++ (Node-API Win32)</h4>
+              <div class="diag-grid">
+                <div class="diag-item">
+                  <span class="diag-label">Afinidade Win32:</span>
+                  <span class="diag-value" id="diag-affinity">0x00000011 (WDA_EXCLUDEFROMCAPTURE)</span>
+                </div>
+                <div class="diag-item">
+                  <span class="diag-label">Último Código Erro (GetLastError):</span>
+                  <span class="diag-value code" id="diag-error-code">0 (ERROR_SUCCESS)</span>
+                </div>
+                <div class="diag-item full-width">
+                  <span class="diag-label">Mensagem do Sistema:</span>
+                  <span class="diag-value" id="diag-error-msg">Operação concluída com sucesso.</span>
+                </div>
+                <div class="diag-item full-width">
+                  <span class="diag-label">Log de Validação HWND / Processo / Thread:</span>
+                  <div class="diag-value code log-box" id="diag-log-box">Carregando diagnósticos...</div>
+                </div>
+              </div>
             </div>
           </div>
 
-          <!-- Card de Limpeza de Cache & Armazenamento -->
-          <div class="setting-card">
-            <div class="setting-info">
-              <div class="setting-title-row">
-                <h3>Limpeza de Cache e Dados de Desenvolvedor</h3>
+          <!-- ABA 2: EXTENSÕES -->
+          <div class="modal-tab-panel" id="panel-extensions">
+            <div class="setting-card">
+              <div class="setting-info">
+                <div class="setting-title-row">
+                  <h3>Habilitar Extensões (Chromium)</h3>
+                  <span class="badge badge-active" id="extensions-global-badge">Ativadas</span>
+                </div>
+                <p class="setting-description">
+                  Carrega extensões do Chrome/Edge (Manifest V2/V3 descompactadas) diretamente na sessão persistente das abas.
+                </p>
               </div>
-              <p class="setting-description">
-                Remove todo o cache HTTP (imagens, scripts, CSS), cookies, localStorage e Service Workers. Ideal para testar aplicações em <code>localhost</code>.
-              </p>
+              <div class="setting-action">
+                <label class="switch">
+                  <input type="checkbox" id="toggle-extensions-global" checked>
+                  <span class="slider round"></span>
+                </label>
+              </div>
             </div>
 
-            <div class="setting-action">
-              <button class="btn btn-secondary" id="btn-clear-all-cache">Limpar Cache Geral</button>
+            <div class="ext-toolbar">
+              <button class="btn btn-primary btn-sm" id="btn-add-extension-folder">+ Carregar Pasta (manifest.json)</button>
+              <button class="btn btn-outline btn-sm" id="btn-scan-local-extensions">Importar do Chrome / Edge</button>
+            </div>
+
+            <div class="ext-feedback" id="extensions-feedback" style="display: none;"></div>
+
+            <!-- Lista de extensões descobertas localmente no Chrome/Edge/Brave -->
+            <div class="local-ext-panel" id="local-extensions-panel" style="display: none;">
+              <div class="local-ext-header">
+                <span>Extensões encontradas no computador</span>
+                <button class="popover-close" id="close-local-extensions">&times;</button>
+              </div>
+              <div class="ext-list" id="local-extensions-list"></div>
+            </div>
+
+            <!-- Lista de extensões instaladas no navegador -->
+            <div class="ext-section-title">Extensões Adicionadas</div>
+            <div class="ext-list" id="extensions-list">
+              <div class="ext-empty">Nenhuma extensão adicionada ainda.</div>
             </div>
           </div>
 
-          <!-- Diagnóstico Nativo Win32 & GetLastError() -->
-          <div class="diagnostic-card">
-            <h4>Diagnóstico Detalhado do Addon C++ (Node-API Win32)</h4>
-            <div class="diag-grid">
-              <div class="diag-item">
-                <span class="diag-label">Afinidade Win32:</span>
-                <span class="diag-value" id="diag-affinity">0x00000011 (WDA_EXCLUDEFROMCAPTURE)</span>
+          <!-- ABA 3: DESEMPENHO & RAM -->
+          <div class="modal-tab-panel" id="panel-performance">
+            <div class="setting-card">
+              <div class="setting-info">
+                <div class="setting-title-row">
+                  <h3>Uso Atual de Memória RAM</h3>
+                  <span class="badge badge-active" id="perf-ram-badge">Monitorando</span>
+                </div>
+                <p class="setting-description" id="perf-ram-details">
+                  Calculando consumo dos processos do Chromium...
+                </p>
               </div>
-              <div class="diag-item">
-                <span class="diag-label">Último Código Erro (GetLastError):</span>
-                <span class="diag-value code" id="diag-error-code">0 (ERROR_SUCCESS)</span>
+              <div class="setting-action">
+                <button class="btn btn-primary btn-sm" id="btn-free-ram">Liberar RAM Agora</button>
               </div>
-              <div class="diag-item full-width">
-                <span class="diag-label">Mensagem do Sistema:</span>
-                <span class="diag-value" id="diag-error-msg">Operação concluída com sucesso.</span>
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-info">
+                <div class="setting-title-row">
+                  <h3>Suspender Abas Inativas (Economia de RAM)</h3>
+                </div>
+                <p class="setting-description">
+                  Hiberna abas em segundo plano que não estão sendo usadas nem reproduzindo áudio, zerando o consumo de RAM delas até você clicar novamente.
+                </p>
               </div>
-              <div class="diag-item full-width">
-                <span class="diag-label">Log de Validação HWND / Processo / Thread:</span>
-                <div class="diag-value code log-box" id="diag-log-box">Carregando diagnósticos...</div>
+              <div class="setting-action">
+                <select class="select-control" id="select-auto-suspend">
+                  <option value="0">Desativado</option>
+                  <option value="1">Após 1 min</option>
+                  <option value="3">Após 3 min</option>
+                  <option value="5" selected>Após 5 min</option>
+                  <option value="15">Após 15 min</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="diagnostic-card">
+              <h4>Otimizações Ativas no Motor Chromium</h4>
+              <div class="diag-grid">
+                <div class="diag-item">
+                  <span class="diag-label">Compartilhamento de Processos:</span>
+                  <span class="diag-value">process-per-site (Ativo)</span>
+                </div>
+                <div class="diag-item">
+                  <span class="diag-label">Limite de Processos Renderer:</span>
+                  <span class="diag-value">Máx. 6 processos simultâneos</span>
+                </div>
+                <div class="diag-item">
+                  <span class="diag-label">Timers em Segundo Plano:</span>
+                  <span class="diag-value">Throttling Intensivo (Ativo)</span>
+                </div>
+                <div class="diag-item">
+                  <span class="diag-label">Aceleração Gráfica:</span>
+                  <span class="diag-value">GPU Rasterization + Zero-Copy</span>
+                </div>
               </div>
             </div>
           </div>

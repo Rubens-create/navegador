@@ -24,5 +24,29 @@ contextBridge.exposeInMainWorld('electronAPI', {
      * Registra listener para requisição de nova aba vinda do menu de contexto
      * @param {function(string): void} callback 
      */
-    onOpenNewTab: (callback) => ipcRenderer.on('open-new-tab', (event, url) => callback(url))
+    onOpenNewTab: (callback) => ipcRenderer.on('open-new-tab', (event, url) => callback(url)),
+    onBrowserShortcut: (callback) => ipcRenderer.on('browser-shortcut', (event, action) => callback(action)),
+
+    // Favoritos (Bookmarks)
+    getBookmarks: () => ipcRenderer.invoke('bookmarks:get'),
+    addBookmark: (item) => ipcRenderer.invoke('bookmarks:add', item),
+    updateBookmark: (data) => ipcRenderer.invoke('bookmarks:update', data),
+    removeBookmark: (filter) => ipcRenderer.invoke('bookmarks:remove', filter),
+    toggleBookmarksBar: (show) => ipcRenderer.invoke('bookmarks:toggle-bar', show),
+
+    // Extensões do Chromium
+    getExtensionsState: () => ipcRenderer.invoke('extensions:get-state'),
+    setGlobalExtensionsEnabled: (enable) => ipcRenderer.invoke('extensions:set-global', enable),
+    addExtensionFromDialog: () => ipcRenderer.invoke('extensions:add-dialog'),
+    addExtensionByPath: (extPath) => ipcRenderer.invoke('extensions:add-path', extPath),
+    toggleExtension: (path, enable) => ipcRenderer.invoke('extensions:toggle', { path, enable }),
+    removeExtension: (path) => ipcRenderer.invoke('extensions:remove', path),
+    scanLocalExtensions: () => ipcRenderer.invoke('extensions:scan-local'),
+    openExtensionPage: (runtimeId, pagePath, title) =>
+        ipcRenderer.invoke('extensions:open-page', { runtimeId, pagePath, title }),
+
+    // Desempenho & Uso de RAM
+    getPerformanceMetrics: () => ipcRenderer.invoke('performance:get-metrics'),
+    setPerformanceConfig: (config) => ipcRenderer.invoke('performance:set-config', config),
+    trimMemory: () => ipcRenderer.invoke('performance:trim-memory')
 });

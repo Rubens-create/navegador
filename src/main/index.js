@@ -1,6 +1,35 @@
 const { app, BrowserWindow, ipcMain, session, Menu, clipboard } = require('electron');
 const path = require('path');
 const { setScreenProtection, getScreenProtection } = require('./native_protection');
+const { getBookmarks, saveBookmarks, getSettings, saveSettings } = require('./storage');
+const {
+    loadEnabledExtensionsOnBoot,
+    getExtensionsState,
+    addExtensionByPath,
+    addExtensionFromDialog,
+    toggleExtension,
+    removeExtensionFromList,
+    setGlobalExtensionsEnabled,
+    scanInstalledBrowserExtensions,
+    openExtensionWindow
+} = require('./extensions');
+
+// ============================================================================
+// Otimizações Nativas do Chromium (Menor Consumo de RAM & Maior Velocidade)
+// ============================================================================
+// Compartilha processos de renderização entre abas do mesmo domínio (economiza centenas de MB de RAM)
+app.commandLine.appendSwitch('process-per-site');
+// Limita quantidade máxima de processos renderer simultâneos
+app.commandLine.appendSwitch('renderer-process-limit', '6');
+// Acelera throttling agressivo de timers JS em abas em segundo plano
+app.commandLine.appendSwitch('enable-features', 'QuickIntensiveWakeUpThrottlingAfterLoading');
+// Desativa serviços em segundo plano desnecessários do Chromium
+app.commandLine.appendSwitch('disable-features', 'Translate,OptimizationHints,MediaRouter,DialMediaRouteProvider');
+// Aceleração por GPU e zero-copy para renderização mais rápida e menor cópia em RAM
+app.commandLine.appendSwitch('enable-gpu-rasterization');
+app.commandLine.appendSwitch('enable-zero-copy');
+// Limita cache em disco para evitar crescimento excessivo
+app.commandLine.appendSwitch('disk-cache-size', String(100 * 1024 * 1024));
 
 let mainWindow = null;
 let isProtectionEnabled = true; // Estado global da proteção
@@ -18,7 +47,8 @@ function createWindow() {
             preload: path.join(__dirname, 'preload.js'),
             webviewTag: true,
             nodeIntegration: false,
-            contextIsolation: true
+            contextIsolation: true,
+            spellcheck: false
         }
     });
 
@@ -153,6 +183,11 @@ app.on('web-contents-created', (event, contents) => {
         return { action: 'allow' };
     });
 
+    // Não anexa menu de contexto / atalhos de navegador em background pages de extensões
+    if (contents.getType() === 'backgroundPage') {
+        return;
+    }
+
     // Captura de atalhos de teclado (F12, Ctrl+Shift+I, Ctrl+Shift+J, Ctrl+Shift+C) no nível nativo de WebContents
     contents.on('before-input-event', (evt, input) => {
         if (input.type !== 'keyDown') return;
@@ -177,6 +212,22 @@ app.on('web-contents-created', (event, contents) => {
         else if (isCtrlOrCmd && input.shift && input.key.toLowerCase() === 'c') {
             contents.openDevTools();
             evt.preventDefault();
+        }
+        // Atalhos do navegador quando o foco estiver dentro do webview
+        else if (contents.getType() === 'webview') {
+            if (isCtrlOrCmd && !input.shift && input.key.toLowerCase() === 'd') {
+                mainWindow?.webContents.send('browser-shortcut', 'bookmark');
+                evt.preventDefault();
+            } else if (isCtrlOrCmd && input.shift && input.key.toLowerCase() === 'b') {
+                mainWindow?.webContents.send('browser-shortcut', 'toggle-bookmarks-bar');
+                evt.preventDefault();
+            } else if (isCtrlOrCmd && !input.shift && input.key.toLowerCase() === 't') {
+                mainWindow?.webContents.send('browser-shortcut', 'new-tab');
+                evt.preventDefault();
+            } else if (isCtrlOrCmd && !input.shift && input.key.toLowerCase() === 'w') {
+                mainWindow?.webContents.send('browser-shortcut', 'close-tab');
+                evt.preventDefault();
+            }
         }
     });
 
@@ -255,6 +306,17 @@ app.on('web-contents-created', (event, contents) => {
                 label: 'Recarregar',
                 click: () => contents.reload()
             });
+            if (contents.getType() === 'webview') {
+                menuTemplate.push({
+                    label: 'Favoritar esta página',
+                    accelerator: 'Ctrl+D',
+                    click: () => {
+                        if (mainWindow && !mainWindow.isDestroyed()) {
+                            mainWindow.webContents.send('browser-shortcut', 'bookmark');
+                        }
+                    }
+                });
+            }
             menuTemplate.push({ type: 'separator' });
         }
 
@@ -287,6 +349,123 @@ app.on('web-contents-created', (event, contents) => {
     });
 });
 
+// ============================================================================
+// IPC Handlers: Favoritos (Bookmarks)
+// ============================================================================
+ipcMain.handle('bookmarks:get', async () => {
+    const settings = getSettings();
+    return {
+        bookmarks: getBookmarks(),
+        showBookmarksBar: settings.showBookmarksBar
+    };
+});
+
+ipcMain.handle('bookmarks:add', async (event, item) => {
+    const bookmarks = getBookmarks();
+    const url = (item?.url || '').trim();
+    if (!url) return { success: false, bookmarks };
+
+    const existingIdx = bookmarks.findIndex(b => b.url === url);
+    if (existingIdx !== -1) {
+        bookmarks[existingIdx] = {
+            ...bookmarks[existingIdx],
+            title: (item.title || bookmarks[existingIdx].title || url).trim(),
+            favicon: item.favicon || bookmarks[existingIdx].favicon || ''
+        };
+    } else {
+        bookmarks.push({
+            id: `bm-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            title: (item.title || url).trim(),
+            url,
+            favicon: item.favicon || '',
+            createdAt: Date.now()
+        });
+    }
+
+    saveBookmarks(bookmarks);
+    return { success: true, bookmarks };
+});
+
+ipcMain.handle('bookmarks:update', async (event, { id, title, url }) => {
+    const bookmarks = getBookmarks();
+    const target = bookmarks.find(b => b.id === id);
+    if (!target) return { success: false, bookmarks };
+
+    if (typeof title === 'string' && title.trim()) target.title = title.trim();
+    if (typeof url === 'string' && url.trim()) target.url = url.trim();
+
+    saveBookmarks(bookmarks);
+    return { success: true, bookmarks };
+});
+
+ipcMain.handle('bookmarks:remove', async (event, { id, url }) => {
+    const bookmarks = getBookmarks();
+    const filtered = bookmarks.filter(b => (id ? b.id !== id : b.url !== url));
+    saveBookmarks(filtered);
+    return { success: true, bookmarks: filtered };
+});
+
+ipcMain.handle('bookmarks:toggle-bar', async (event, show) => {
+    const updated = saveSettings({ showBookmarksBar: Boolean(show) });
+    return { showBookmarksBar: updated.showBookmarksBar };
+});
+
+// ============================================================================
+// IPC Handlers: Extensões do Chromium
+// ============================================================================
+ipcMain.handle('extensions:get-state', async () => getExtensionsState());
+ipcMain.handle('extensions:set-global', async (event, enable) => setGlobalExtensionsEnabled(enable));
+ipcMain.handle('extensions:add-dialog', async () => addExtensionFromDialog(mainWindow));
+ipcMain.handle('extensions:add-path', async (event, extPath) => addExtensionByPath(extPath));
+ipcMain.handle('extensions:toggle', async (event, { path: extPath, enable }) => toggleExtension(extPath, enable));
+ipcMain.handle('extensions:remove', async (event, extPath) => removeExtensionFromList(extPath));
+ipcMain.handle('extensions:scan-local', async () => scanInstalledBrowserExtensions());
+ipcMain.handle('extensions:open-page', async (event, { runtimeId, pagePath, title }) => {
+    return openExtensionWindow(runtimeId, pagePath, title);
+});
+
+// ============================================================================
+// IPC Handlers: Desempenho & Uso de Memória RAM
+// ============================================================================
+ipcMain.handle('performance:get-metrics', async () => {
+    const metrics = app.getAppMetrics();
+    let totalWorkingSetKB = 0;
+    let rendererCount = 0;
+
+    for (const proc of metrics) {
+        if (proc.memory && typeof proc.memory.workingSetSize === 'number') {
+            totalWorkingSetKB += proc.memory.workingSetSize;
+        }
+        if (proc.type === 'Tab' || proc.type === 'Renderer') {
+            rendererCount++;
+        }
+    }
+
+    const settings = getSettings();
+    return {
+        totalMemoryMB: Math.round(totalWorkingSetKB / 1024),
+        processCount: metrics.length,
+        rendererCount,
+        autoSuspendMinutes: settings.autoSuspendMinutes
+    };
+});
+
+ipcMain.handle('performance:set-config', async (event, { autoSuspendMinutes }) => {
+    const minutes = Number(autoSuspendMinutes);
+    const updated = saveSettings({ autoSuspendMinutes: Number.isFinite(minutes) && minutes >= 0 ? minutes : 5 });
+    return { success: true, autoSuspendMinutes: updated.autoSuspendMinutes };
+});
+
+ipcMain.handle('performance:trim-memory', async () => {
+    try {
+        await session.defaultSession.clearCache();
+        await session.fromPartition('persist:navegador').clearCache();
+        return { success: true };
+    } catch (err) {
+        return { success: false, error: err.message };
+    }
+});
+
 // Configurar IPC Handlers para alternar dinamicamente a proteção em TODAS as janelas
 ipcMain.handle('set-screen-protection', async (event, enable) => {
     return applyProtectionToAllWindows(enable);
@@ -299,7 +478,8 @@ ipcMain.handle('get-screen-protection', async (event) => {
     return res;
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+    await loadEnabledExtensionsOnBoot();
     createWindow();
 
     app.on('activate', () => {
